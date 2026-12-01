@@ -203,21 +203,54 @@ def _lifecycle(call: ToolCall, t0: float) -> list[dict]:
     return [{**{k: v for k, v in st.items() if k != "at"}, "t": int((st["at"] - t0) * 1000)} for st in call.lifecycle]
 
 
-class TraceRecorder(AgentCallback):
-    """Append every event of a run to data/traces/<run_id>.jsonl (read by the trace browser)."""
+class TraceFile:
+    """One JSONL trace file, possibly shared by several agents (a research run)."""
 
-    def __init__(self, directory: Path):
-        self.dir = directory
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self.f = None
-        self.t0 = time.time()
+    def __init__(self, path: Path, t0: float | None = None):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self.t0 = t0 or time.time()
+        self.f = open(path, "w")
 
-    def _write(self, event: str, **data):
+    def write(self, event: str, **data) -> None:
         if self.f:
             self.f.write(json.dumps({"t": round(time.time() - self.t0, 3), "event": event, **data}, default=str) + "\n")
             self.f.flush()
 
+    def close(self) -> None:
+        if self.f:
+            self.f.close()
+            self.f = None
+
+
+class TraceRecorder(AgentCallback):
+    """Append every event of a run to data/traces/<run_id>.jsonl (read by the trace browser).
+
+    With `shared` (a TraceFile) and a `scope` ({agent, task, ...}), a subagent writes
+    into its parent's trace instead, every line tagged with its scope.
+    """
+
+    def __init__(self, directory: Path, shared: TraceFile | None = None, scope: dict | None = None):
+        self.dir = directory
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.shared = shared
+        self.scope = scope
+        self.f = None
+        self.t0 = shared.t0 if shared else time.time()
+
+    def _write(self, event: str, **data):
+        if self.scope:
+            data["scope"] = self.scope
+        if self.shared:
+            self.shared.write(event, **data)
+        elif self.f:
+            self.f.write(json.dumps({"t": round(time.time() - self.t0, 3), "event": event, **data}, default=str) + "\n")
+            self.f.flush()
+
     async def on_run_start(self, run_id, question, config):
+        if self.shared:
+            self._write("agent_start", run_id=run_id, task=question, config=config)
+            return
         self.t0 = time.time()
         self.f = open(self.dir / f"{run_id}.jsonl", "w")
         self._write("run_start", run_id=run_id, question=question, config=config, started_at=self.t0)
@@ -237,9 +270,9 @@ class TraceRecorder(AgentCallback):
                     text=None if output is None else output.text, lifecycle=_lifecycle(call, self.t0))
 
     async def on_run_end(self, result):
-        self._write("run_end", answer=result.answer, stop_reason=result.stop_reason, iterations=result.iterations,
-                    tool_calls=result.tool_calls, duration_ms=result.duration_ms, model=result.model,
-                    extras={k: v for k, v in result.extras.items() if k != "sources"})
+        self._write("agent_end" if self.shared else "run_end", answer=result.answer, stop_reason=result.stop_reason,
+                    iterations=result.iterations, tool_calls=result.tool_calls, duration_ms=result.duration_ms,
+                    model=result.model, extras={k: v for k, v in result.extras.items() if k != "sources"})
         if self.f:
             self.f.close()
             self.f = None
@@ -251,12 +284,13 @@ class TraceRecorder(AgentCallback):
 class LoggingCallback(AgentCallback):
     """Server log lines: one-line summaries at INFO, full payloads at DEBUG."""
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: logging.Logger | None = None, prefix: str | None = None):
         self.log = logger or logging.getLogger("rag.agent")
-        self.run_id = "-"
+        self.prefix = prefix  # e.g. "<research id>/librarian:q2" for a research subagent
+        self.run_id = prefix or "-"
 
     async def on_run_start(self, run_id, question, config):
-        self.run_id = run_id
+        self.run_id = self.prefix or run_id
         self.log.info("[%s] question: %s (model=%s effort=%s)", run_id, question[:200], config.get("model"), config.get("effort"))
 
     async def on_llm_request(self, iteration, request):
@@ -305,19 +339,31 @@ class StreamingCallback(AgentCallback):
     record is complete the moment the run finishes.
     """
 
-    def __init__(self, queue: asyncio.Queue, sink: Callable[[dict], None] | None = None):
+    def __init__(self, queue: asyncio.Queue, sink: Callable[[dict], None] | None = None,
+                 scope: dict | None = None, t0: float | None = None):
+        """`scope` ({agent, task, round, run}) is added to every event so the UI can route
+        a research subagent's events to its own panel; `t0` shares one clock across agents."""
         self.q = queue
         self.sink = sink
-        self.t0 = time.time()
+        self.scope = scope
+        self.fixed_t0 = t0 is not None
+        self.t0 = t0 or time.time()
+
+    async def emit(self, type_: str, data: dict) -> None:
+        """Push a non-hook event (research bus events, research start/end)."""
+        await self._put(type_, **data)
 
     async def _put(self, type_: str, **data):
         ev = {"type": type_, "t": int((time.time() - self.t0) * 1000), **data}
+        if self.scope:
+            ev["scope"] = self.scope
         if self.sink:
             self.sink(ev)
         await self.q.put(ev)
 
     async def on_run_start(self, run_id, question, config):
-        self.t0 = time.time()
+        if not self.fixed_t0:
+            self.t0 = time.time()
         await self._put("run_start", run_id=run_id, question=question, config=config)
 
     async def on_llm_start(self, iteration, n_messages):

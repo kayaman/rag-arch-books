@@ -361,8 +361,12 @@ R.fetch_url = (d) => h("div", {},
 // A Turn: one question, its trace of steps, and the answer
 // ---------------------------------------------------------------------------
 class Turn {
-  constructor(question, { live = true, convId = null, runIndex = null } = {}) {
+  /** One run's steps and answer. `embedded` draws it inside `mount` (a research subagent's
+   * panel) without the question header; `report` renders its final JSON report. */
+  constructor(question, { live = true, convId = null, runIndex = null, mount = thread, embedded = false, report = false } = {}) {
     this.live = live;
+    this.embedded = embedded;
+    this.report = report;
     this.convId = convId;
     this.runIndex = runIndex;
     this.llm = {};
@@ -386,8 +390,8 @@ class Turn {
     this.answerFoot = h("div", { class: "answer-foot", hidden: true });
     this.answer = h("section", { class: "answer", "aria-live": "polite" }, this.answerBody, this.answerFoot);
     this.answer.hidden = true;
-    this.el = h("article", { class: "turn" }, h("div", { class: "question" }, question), this.trace, this.answer);
-    thread.append(this.el);
+    this.el = h("article", { class: embedded ? "turn embedded" : "turn" }, embedded ? null : h("div", { class: "question" }, question), this.trace, this.answer);
+    mount.append(this.el);
     this.renderPending = false;
   }
 
@@ -614,7 +618,8 @@ class Turn {
     this.renderPending = true;
     requestAnimationFrame(() => {
       this.renderPending = false;
-      this.answerBody.innerHTML = renderMarkdown(this.pendingMd);
+      if (this.report) this.answerBody.replaceChildren(renderReport(this.pendingMd, this.pendingStreaming));
+      else this.answerBody.innerHTML = renderMarkdown(this.pendingMd);
       this.answerBody.classList.toggle("cursor", !!this.pendingStreaming);
     });
   }
@@ -680,6 +685,350 @@ function tabs(panes) {
     wrap.append(pane);
   });
   return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Research mode: a team of subagents choreographed over an event bus
+// ---------------------------------------------------------------------------
+const AGENTS = {
+  user: { label: "you", desc: "asks the question" },
+  planner: { label: "Planner", desc: "splits the question, opens follow-up rounds" },
+  librarian: { label: "Librarian", desc: "searches and reads passages" },
+  cartographer: { label: "Cartographer", desc: "maps concepts and book structure" },
+  web_scout: { label: "Web scout", desc: "checks the public web" },
+  writer: { label: "Writer", desc: "drafts the answer from findings" },
+  critic: { label: "Critic", desc: "scores drafts, verifies citations" },
+  bus: { label: "Bus", desc: "the event bus itself" },
+};
+const LANES = ["user", "planner", "librarian", "cartographer", "web_scout", "writer", "critic", "bus"];
+const agentLabel = (a) => AGENTS[a]?.label ?? a;
+const REASONS = { accepted: "Accepted by the critic", max_rounds: "Stopped at the round limit", budget: "Stopped at the budget", stalled: "Stopped: the team stalled", error: "Failed" };
+
+/** A subagent's structured JSON report (findings, plan or review), or the raw text while it streams. */
+function renderReport(text, streaming) {
+  if (streaming || !text) return h("pre", { class: "raw report-raw" }, text || "");
+  let r;
+  try { r = JSON.parse(text); } catch { return h("pre", { class: "raw report-raw" }, text); }
+  const parts = [];
+  if (r.summary != null && r.confidence) {  // specialist findings
+    parts.push(h("div", { class: "kv" }, h("span", {}, "confidence ", h("b", { class: `conf conf-${r.confidence}` }, r.confidence))));
+    const md = h("div", { class: "md" }); md.innerHTML = renderMarkdown(r.summary); parts.push(md);
+    if (r.key_points?.length) parts.push(h("div", { class: "side-label" }, "Key points"), h("ul", { class: "report-list" }, r.key_points.map((p) => h("li", {}, p))));
+    if (r.open_questions?.length) parts.push(h("div", { class: "side-label" }, "Not established"), h("ul", { class: "report-list muted" }, r.open_questions.map((p) => h("li", {}, p))));
+  } else if (r.sub_questions) {  // plan
+    parts.push(h("p", {}, r.approach), h("ol", { class: "report-list" }, r.sub_questions.map((q) => h("li", {}, h("span", { class: `agent-tag a-${q.specialist}` }, agentLabel(q.specialist)), " ", q.question))));
+  } else if (r.scores) {  // review
+    parts.push(scoreBars(r.scores, null), h("p", {}, r.summary || ""));
+    if (r.issues?.length) parts.push(h("ul", { class: "report-list" }, r.issues.map((i) => h("li", {}, i))));
+  } else parts.push(h("pre", { class: "raw" }, json(r)));
+  return h("div", { class: "report" }, parts);
+}
+
+function scoreBars(scores, threshold) {
+  return h("div", { class: "scores" }, Object.entries(scores).map(([k, v]) => h("div", { class: `score ${threshold != null && v < threshold ? "low" : ""}` },
+    h("span", { class: "score-k" }, k),
+    h("span", { class: "score-track" }, h("i", { style: `width:${v * 10}%` }), threshold != null ? h("b", { class: "score-pass", style: `left:${threshold * 10}%`, title: `pass mark ${threshold}` }) : null),
+    h("span", { class: "score-v" }, `${v}/10`))));
+}
+
+function busSummary(e) {
+  const d = e.data || {};
+  switch (e.type) {
+    case "research.requested": return d.question;
+    case "plan.proposed": return d.approach;
+    case "subquestion.opened": return `${d.id} → ${agentLabel(d.specialist)}: ${d.question}`;
+    case "subquestion.claimed": return `${d.id} claimed`;
+    case "findings.reported": return `${d.id}: ${d.confidence} confidence · ${d.tool_calls} tool calls · ${d.sources?.length ?? 0} sources`;
+    case "subquestion.failed": return `${d.id}: ${d.error}`;
+    case "round.opened": return d.ids?.length ? `round ${e.round} waits for ${d.ids.join(", ")}` : `round ${e.round}: redraft from the critique`;
+    case "draft.ready": return `draft ${e.round}: ${(d.answer || "").split(/\s+/).length} words from ${d.findings_used?.length ?? 0} findings`;
+    case "review.completed": return `${(d.verdict || "").toUpperCase()} · ${Object.entries(d.scores || {}).map(([k, v]) => `${k} ${v}`).join(", ")} · pass ≥ ${d.threshold}`;
+    case "budget.exhausted": return `no more rounds: ${d.reason}`;
+    case "research.stalled": return d.reason;
+    case "research.finished": return `${REASONS[d.reason] || d.reason} after ${d.rounds} round(s)`;
+    case "agent.failed": return `${d.error} (while handling ${d.while})`;
+    default: return JSON.stringify(d).slice(0, 140);
+  }
+}
+
+class ResearchTurn {
+  constructor(question, { live = true, convId = null, runIndex = null } = {}) {
+    this.live = live;
+    this.text = {};
+    this.lastIteration = 0;
+    this.agents = {};        // scope.run -> {turn, det, status, meta, scope, start, end, cost}
+    this.events = [];        // bus events, in order
+    this.byId = {};          // bus event id -> {event, dot}
+    this.subs = {};          // sub-question id -> row elements
+    this.cost = 0;
+    this.config = null;
+    this.started = Date.now();
+    this.maxT = 1;
+
+    this.statusEl = h("div", { class: "rs-status" });
+    this.planEl = h("div", { class: "rs-plan" }, h("p", { class: "muted" }, "Waiting for the planner…"));
+    this.lanesEl = h("div", { class: "rs-lanes" });
+    this.logEl = h("ol", { class: "rs-log" });
+    this.agentsEl = h("div", { class: "rs-agents" });
+    this.reviewsEl = h("div", { class: "rs-reviews" });
+    this.finalMount = h("div", { class: "rs-final" });
+    this.extraEl = h("div", { class: "rs-extra" });
+
+    const section = (title, body, open = true, cls = "") => h("details", { class: `rs-section ${cls}`, open }, h("summary", {}, title), body);
+    this.el = h("article", { class: "turn research" },
+      h("div", { class: "question" }, h("span", { class: "rs-badge" }, "Research"), " ", question),
+      h("div", { class: "rs-card" },
+        this.statusEl,
+        section("Plan", this.planEl),
+        section("Choreography", h("div", {}, this.lanesEl, h("details", { class: "rs-log-wrap" }, h("summary", {}, "Event log"), this.logEl))),
+        section("Agents", this.agentsEl, true),
+        section("Reviews", this.reviewsEl)),
+      this.finalMount, this.extraEl);
+    thread.append(this.el);
+    // The final answer reuses Turn's answer rendering: citations, sources, usage and export.
+    this.final = new Turn(question, { live, convId, runIndex, mount: this.finalMount, embedded: true });
+    this.final.trace.hidden = true;
+    this.renderStatus();
+    if (live) this.timer = setInterval(() => this.renderStatus(), 1000);
+  }
+
+  set convId(v) { this.final.convId = v; }
+  get convId() { return this.final.convId; }
+  set runIndex(v) { this.final.runIndex = v; }
+  get runIndex() { return this.final.runIndex; }
+
+  handle(ev) {
+    if (ev.scope) this.agentEvent(ev);
+    else switch (ev.type) {
+      case "research_start": this.config = ev.config; this.startT = ev.t; this.renderStatus(); break;
+      case "bus": this.busEvent(ev.event); break;
+      case "run_end": this.finish(ev); break;
+      case "error": this.finalMount.before(h("div", { class: "error-box" }, ev.message)); break;
+    }
+    if (ev.t != null) this.maxT = Math.max(this.maxT, ev.t);
+    if (this.live) maybeScroll();
+  }
+
+  // -- subagents: each run gets its own embedded Turn (steps, debug panels, waterfall) --
+  agentEvent(ev) {
+    const sc = ev.scope;
+    let a = this.agents[sc.run];
+    if (!a) {
+      const status = h("span", { class: "tool-status" }, "running…");
+      const meta = h("span", { class: "rs-agent-meta" });
+      const body = h("div", { class: "rs-agent-body" });
+      const det = h("details", { class: `rs-agent a-${sc.agent}`, "data-run": sc.run },
+        h("summary", {}, h("span", { class: `agent-tag a-${sc.agent}` }, agentLabel(sc.agent)),
+          h("span", { class: "rs-task" }, `${sc.task} · round ${sc.round}`), meta, status),
+        body);
+      this.agentsEl.append(det);
+      const report = ["planner", "librarian", "cartographer", "web_scout", "critic"].includes(sc.agent);
+      a = this.agents[sc.run] = { det, status, meta, scope: sc, cost: 0, start: ev.t, end: null,
+        turn: new Turn(sc.task, { live: this.live, mount: body, embedded: true, report }) };
+      a.turn.trace.open = true;
+    }
+    if (ev.type === "llm_end") { a.cost += ev.cost_usd || 0; this.cost += ev.cost_usd || 0; }
+    a.turn.handle(ev);
+    if (ev.type === "tool_call" || ev.type === "llm_end") {
+      a.meta.textContent = `${Object.keys(a.turn.llm).length} LLM · ${Object.keys(a.turn.tools).length} tools · ${fmtUsd(a.cost)}`;
+    }
+    if (ev.type === "run_end") {
+      a.end = ev.t;
+      a.status.textContent = ev.stop_reason === "error" ? "failed" : `✓ ${fmtMs(ev.duration_ms)}`;
+      a.status.className = `tool-status ${ev.stop_reason === "error" ? "err" : "ok"}`;
+      a.meta.textContent = `${ev.iterations} LLM · ${ev.tool_calls} tools · ${fmtUsd(ev.usage?.cost_usd ?? a.cost)}`;
+    }
+    this.scheduleLanes();
+    this.renderStatus();
+  }
+
+  // -- the bus: plan, sub-question status, reviews, lanes, log --
+  busEvent(e) {
+    this.events.push(e);
+    this.maxT = Math.max(this.maxT, e.t);
+    const d = e.data || {};
+    const row = h("li", { "data-ev": e.id },
+      h("details", {}, h("summary", {},
+        h("span", { class: "rs-t" }, fmtMs(e.t)), h("span", { class: `agent-tag a-${e.source}` }, agentLabel(e.source)),
+        h("span", { class: "rs-type" }, e.type), h("span", { class: "rs-sum", title: busSummary(e) }, busSummary(e))),
+        h("div", { class: "kv" }, h("span", {}, "id ", h("b", { class: "mono" }, e.id)), h("span", {}, "round ", h("b", {}, e.round)),
+          e.caused_by ? h("span", {}, "caused by ", h("a", { href: "#", onclick: (x) => { x.preventDefault(); this.focusEvent(e.caused_by); } }, e.caused_by)) : null),
+        h("pre", { class: "raw" }, json(d))));
+    this.logEl.append(row);
+    this.byId[e.id] = { event: e, row };
+
+    switch (e.type) {
+      case "plan.proposed":
+        this.ensureSubs(d.approach);
+        break;
+      case "subquestion.opened": {
+        this.ensureSubs();
+        const status = h("span", { class: "sq-status open" }, "open");
+        const tr = h("tr", { title: d.why || "" }, h("td", { class: "mono" }, d.id), h("td", {}, e.round),
+          h("td", {}, h("span", { class: `agent-tag a-${d.specialist}` }, agentLabel(d.specialist))), h("td", {}, d.question), h("td", {}, status));
+        tr.addEventListener("click", () => this.openAgent(d.specialist, d.id));
+        this.subsBody.append(tr);
+        this.subs[d.id] = { tr, status };
+        break;
+      }
+      case "subquestion.claimed": this.setSub(d.id, "running", "running…"); break;
+      case "findings.reported": this.setSub(d.id, `done conf-${d.confidence}`, `✓ ${d.confidence}`); break;
+      case "subquestion.failed": this.setSub(d.id, "failed", "failed"); break;
+      case "review.completed": this.addReview(e); break;
+      case "budget.exhausted":
+        this.reviewsEl.append(h("div", { class: "rs-stop" }, `No further rounds: ${d.reason === "max_rounds" ? "the round limit was reached" : "the budget was used up"}.`));
+        break;
+    }
+    this.scheduleLanes();
+    this.renderStatus();
+  }
+
+  ensureSubs(approach) {
+    if (this.subsBody) return;
+    this.subsBody = h("tbody");
+    this.planEl.replaceChildren(approach ? h("p", {}, approach) : "", h("table", { class: "rs-subs" },
+      h("thead", {}, h("tr", {}, ["", "Round", "Specialist", "Sub-question", "Status"].map((c) => h("th", {}, c)))), this.subsBody));
+  }
+
+  setSub(id, cls, text) {
+    const s = this.subs[id];
+    if (s) { s.status.className = `sq-status ${cls}`; s.status.textContent = text; }
+  }
+
+  openAgent(agent, task) {
+    const a = Object.values(this.agents).find((x) => x.scope.agent === agent && x.scope.task === task);
+    if (!a) return;
+    a.det.open = true;
+    a.det.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  focusEvent(id) {
+    const x = this.byId[id];
+    if (!x) return;
+    $(".rs-log-wrap", this.el).open = true;
+    const det = $("details", x.row);
+    det.open = true;
+    x.row.classList.add("flash");
+    setTimeout(() => x.row.classList.remove("flash"), 1500);
+    x.row.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  addReview(e) {
+    const d = e.data;
+    const card = h("div", { class: `rs-review ${d.verdict}` },
+      h("div", { class: "rs-review-head" }, h("b", {}, `Round ${e.round} review`),
+        h("span", { class: `verdict ${d.verdict}` }, d.verdict === "accept" ? "Good enough" : "Needs another round"),
+        h("span", { class: "muted" }, `pass mark ${d.threshold}/10 on every criterion · ${d.checks ?? 0} citation checks`)),
+      scoreBars(d.scores || {}, d.threshold),
+      d.summary ? h("p", {}, d.summary) : null,
+      d.issues?.length ? h("ul", { class: "report-list" }, d.issues.map((i) => h("li", {}, i))) : null,
+      d.gaps?.length ? h("div", {}, h("div", { class: "side-label" }, "Follow-up research requested"),
+        h("ul", { class: "report-list" }, d.gaps.map((g) => h("li", {}, h("span", { class: `agent-tag a-${g.specialist}` }, agentLabel(g.specialist)), " ", g.question)))) : null);
+    this.reviewsEl.append(card);
+  }
+
+  // -- status bar --
+  renderStatus() {
+    const c = this.config;
+    const running = Object.values(this.agents).filter((a) => a.end == null).length;
+    const round = Math.max(1, ...this.events.map((e) => e.round));
+    const fin = this.events.find((e) => e.type === "research.finished");
+    const elapsed = fin ? fin.t : this.live ? Date.now() - this.started : this.maxT;
+    const budget = c?.budget_usd;
+    const pct = budget ? Math.min(100, 100 * this.cost / budget) : 0;
+    this.statusEl.replaceChildren(
+      h("span", { class: `rs-state ${fin ? fin.data.reason : "running"}` }, fin ? REASONS[fin.data.reason] || fin.data.reason : running ? `${running} agent${running === 1 ? "" : "s"} working` : "Working…"),
+      h("span", {}, `round ${round}${c ? ` of ${c.max_rounds}` : ""}`),
+      h("span", { class: "rs-budget", title: "spend so far against the research budget" },
+        h("span", { class: "rs-meter" }, h("i", { style: `width:${pct.toFixed(1)}%` })), `${fmtUsd(this.cost)}${budget ? ` / $${budget.toFixed(2)}` : ""}`),
+      h("span", {}, fmtMs(Math.max(0, Math.round(elapsed / 100) * 100))),
+      c ? h("span", { class: "muted" }, `pass ≥ ${c.min_score}/10 · ${c.concurrency} at once`) : null);
+  }
+
+  // -- choreography swimlanes: agent activity bars + bus events, linked by caused_by --
+  scheduleLanes() {
+    if (this.lanesPending) return;
+    this.lanesPending = true;
+    requestAnimationFrame(() => { this.lanesPending = false; this.renderLanes(); });
+  }
+
+  renderLanes() {
+    const used = new Set(["user", ...this.events.map((e) => e.source), ...Object.values(this.agents).map((a) => a.scope.agent)]);
+    const lanes = LANES.filter((l) => used.has(l));
+    const W = 1000, L = 104, R = 16, top = 22, laneH = 30, H = top + lanes.length * laneH + 8;
+    const end = Math.max(this.maxT, 1);
+    const x = (t) => L + (W - L - R) * Math.min(1, t / end);
+    const y = (lane) => top + lanes.indexOf(lane) * laneH + laneH / 2;
+    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "lanes-svg", role: "img", "aria-label": "Swimlanes: one row per agent, bars show when each subagent was working, dots are bus events, lines connect each event to the event that caused it" });
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+      svg.append(s("line", { x1: x(f * end), x2: x(f * end), y1: top - 6, y2: H - 4, class: "lane-grid" }),
+        s("text", { x: x(f * end), y: 12, class: "lane-tick", "text-anchor": f === 0 ? "start" : f === 1 ? "end" : "middle" }, fmtMs(Math.round(f * end))));
+    }
+    lanes.forEach((l) => {
+      svg.append(s("text", { x: 4, y: y(l) + 4, class: `lane-label a-${l}` }, agentLabel(l)),
+        s("line", { x1: L, x2: W - R, y1: y(l), y2: y(l), class: "lane-line" }));
+    });
+    for (const a of Object.values(this.agents)) {
+      const x1 = x(a.start ?? 0), x2 = x(a.end ?? end);
+      const bar = s("rect", { x: x1, y: y(a.scope.agent) - 7, width: Math.max(3, x2 - x1), height: 14, rx: 3, class: `lane-bar a-${a.scope.agent}${a.end == null ? " running" : ""}` },
+        s("title", {}, `${agentLabel(a.scope.agent)} · ${a.scope.task}: ${a.end == null ? "running" : fmtMs(a.end - a.start)}`));
+      bar.addEventListener("click", () => { a.det.open = true; a.det.scrollIntoView({ behavior: "smooth", block: "start" }); });
+      svg.append(bar);
+    }
+    const pos = {};
+    for (const e of this.events) pos[e.id] = [x(e.t), y(LANES.includes(e.source) ? e.source : "bus")];
+    for (const e of this.events) {
+      const from = e.caused_by && pos[e.caused_by];
+      if (from) {
+        const [x1, y1] = from, [x2, y2] = pos[e.id];
+        svg.append(s("path", { d: `M${x1},${y1} C${x1 + 18},${y1} ${x2 - 18},${y2} ${x2},${y2}`, class: "lane-link" }));
+      }
+    }
+    for (const e of this.events) {
+      const [cx, cy] = pos[e.id];
+      const dot = s("circle", { cx, cy, r: e.type === "research.finished" ? 6 : 4.5, class: `lane-dot t-${e.type.replace(/\./g, "-")}` },
+        s("title", {}, `${fmtMs(e.t)} · ${e.source} ⇢ ${e.type}\n${busSummary(e)}`));
+      dot.addEventListener("click", () => this.focusEvent(e.id));
+      svg.append(dot);
+    }
+    this.lanesEl.replaceChildren(svg, h("div", { class: "lane-legend" },
+      h("span", {}, h("i", { class: "lg-bar" }), "subagent working (click to open)"),
+      h("span", {}, h("i", { class: "lg-dot" }), "bus event (click for details)"),
+      h("span", {}, h("i", { class: "lg-link" }), "caused by")));
+  }
+
+  finish(ev) {
+    clearInterval(this.timer);
+    this.renderStatus();
+    this.final.finish(ev);
+    if (ev.usage) this.cost = ev.usage.cost_usd ?? this.cost;
+    this.renderStatus();
+    const parts = [];
+    const by = ev.usage?.by_agent;
+    if (by && Object.keys(by).length) {
+      parts.push(h("details", { class: "rs-section", open: false }, h("summary", {}, "Cost by agent"),
+        h("table", { class: "rs-usage" },
+          h("thead", {}, h("tr", {}, ["Agent", "LLM calls", "Tool calls", "Input", "Cache read", "Output", "Cost"].map((c) => h("th", {}, c)))),
+          h("tbody", {}, Object.entries(by).map(([agent, u]) => h("tr", {},
+            h("td", {}, h("span", { class: `agent-tag a-${agent}` }, agentLabel(agent))), h("td", {}, u.llm_calls), h("td", {}, u.tool_calls),
+            h("td", {}, fmtNum(u.input_tokens)), h("td", {}, fmtNum(u.cache_read_input_tokens)), h("td", {}, fmtNum(u.output_tokens)), h("td", {}, fmtUsd(u.cost_usd))))))));
+    }
+    const runs = Object.values(this.agents).filter((a) => a.end != null);
+    if (runs.length) parts.push(h("details", { class: "rs-section dbg", open: true }, h("summary", {}, "Timeline across agents"), this.waterfall(runs, ev.duration_ms)));
+    this.extraEl.replaceChildren(...parts);
+  }
+
+  waterfall(runs, totalMs) {
+    const total = Math.max(totalMs || 0, ...runs.map((a) => a.end), 1);
+    const pct = (ms) => `${(100 * ms / total).toFixed(2)}%`;
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => h("span", { style: `left:${f * 100}%` }, fmtMs(Math.round(f * total))));
+    return h("div", { class: "wf" },
+      h("div", { class: "wf-row wf-axis" }, h("span"), h("div", { class: "wf-track" }, ticks)),
+      runs.sort((p, q) => p.start - q.start).map((a) => h("div", { class: "wf-row" },
+        h("span", { class: "wf-label", title: a.scope.run }, `${a.scope.agent}:${a.scope.task}`),
+        h("div", { class: "wf-track" }, h("span", { class: `wf-bar a-${a.scope.agent}`, style: `left:${pct(a.start)};width:${pct(Math.max(a.end - a.start, total / 300))}`, title: `${fmtMs(a.end - a.start)} · ${fmtUsd(a.cost)}` })),
+        h("span", { class: "wf-dur" }, fmtMs(a.end - a.start)))));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -902,7 +1251,8 @@ $("#composer").addEventListener("submit", async (e) => {
 });
 
 async function ask(question) {
-  const turn = new Turn(question);
+  const research = $("#research-mode").checked;
+  const turn = research ? new ResearchTurn(question) : new Turn(question);
   maybeScroll();
   setBusy(true);
   state.abort = new AbortController();
@@ -910,7 +1260,7 @@ async function ask(question) {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question, conversation_id: state.conversationId, effort: $("#effort").value, web: $("#web-search").checked }),
+      body: JSON.stringify({ message: question, conversation_id: state.conversationId, effort: $("#effort").value, web: $("#web-search").checked, mode: research ? "research" : "chat" }),
       signal: state.abort.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
@@ -980,7 +1330,9 @@ async function openConversation(id) {
   thread.replaceChildren();
   $("#topbar-title").textContent = conv.title;
   conv.runs.forEach((run, runIndex) => {
-    const turn = new Turn(run.question, { live: false, convId: id, runIndex });
+    // (mode isn't stored in SQLite; a research run is recognisable by its first event)
+    const Kind = run.mode === "research" || run.events.some((e) => e.type === "research_start") ? ResearchTurn : Turn;
+    const turn = new Kind(run.question, { live: false, convId: id, runIndex });
     for (const ev of run.events) turn.handle(ev);
   });
   loadConversations();
@@ -1054,6 +1406,14 @@ async function boot() {
   const savedWeb = store.get("rag.web");
   webBox.checked = savedWeb == null ? info.web_search : savedWeb === "1";
   webBox.addEventListener("change", () => store.set("rag.web", webBox.checked ? "1" : "0"));
+  const researchBox = $("#research-mode");
+  researchBox.checked = store.get("rag.research") === "1";
+  const syncResearch = () => {
+    store.set("rag.research", researchBox.checked ? "1" : null);
+    input.placeholder = researchBox.checked ? "Research a question: a team of agents plans, searches, drafts and reviews until it's good enough…" : "Ask about anything in the books…";
+  };
+  researchBox.addEventListener("change", syncResearch);
+  syncResearch();
   $("#effort").replaceChildren(...info.efforts.map((e) => h("option", { value: e, selected: e === info.effort }, e)));
   $("#examples").replaceChildren(...EXAMPLES.map(([q, tag]) => h("button", { class: "example", type: "button", onclick: () => { input.value = q; autosize(); $("#composer").requestSubmit(); } }, q, h("small", {}, tag))));
 

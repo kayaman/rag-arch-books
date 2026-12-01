@@ -455,3 +455,180 @@ def test_mcp_http_requires_a_token_off_localhost():
     for headers in ([], [(b"authorization", b"Bearer nope")], [(b"authorization", b"Bearer tok")]):
         _asyncio.run(guard({"type": "http", "path": "/mcp", "headers": headers}, None, send))
     assert [s for s in sent if s] == [401, 401, "app"]
+
+
+# --- research mode: choreography over the bus (LLM calls faked) ------------------
+import asyncio
+import json as _json2
+from types import SimpleNamespace
+
+from rag.agent.callbacks import RunResult as _RunResult
+from rag.research import agents as _ra
+from rag.research.bus import Event as _Event, EventBus as _EventBus, Ledger as _Ledger
+
+
+def _team(ledger=None, concurrency=3, web=False):
+    bus = _EventBus(concurrency)
+    team = _ra.Team(SimpleNamespace(corpus=SimpleNamespace(books={})), bus, ledger or _Ledger(1.0, 2, 7),
+                    "How do sagas differ?", web, "medium", "test", client=None, make_callbacks=None)
+    for role in (_ra.Planner(team), _ra.Specialist(team, "librarian"), _ra.Specialist(team, "cartographer"), _ra.Writer(team), _ra.Critic(team)):
+        bus.subscribe(role)
+    return team
+
+
+def _fake_llm(monkeypatch, reviews, specialist=None, plan=None):
+    """Replace only the LLM step: each role returns canned output; reviews are consumed in order."""
+    reviews = list(reviews)
+    stats = {"running": 0, "max": 0}
+
+    async def run_subagent(self, *, task, round_, prompt, system, tools, model, effort, output_format, max_iterations, take_slot=True):
+        stats["running"] += 1
+        stats["max"] = max(stats["max"], stats["running"])
+        try:
+            await asyncio.sleep(0.01)
+            if self.name == "planner":
+                out = plan or {"approach": "split it", "sub_questions": [
+                    {"question": "What does BM say?", "specialist": "librarian", "why": "a"},
+                    {"question": "Which books cover sagas?", "specialist": "cartographer", "why": "b"}]}
+            elif self.name in ("librarian", "cartographer"):
+                if specialist:
+                    await specialist(self, task)
+                out = {"summary": f"{task} found [Book, p. 1]", "key_points": ["k"], "confidence": "high", "open_questions": []}
+            elif self.name == "writer":
+                return _RunResult("r", "q", answer=f"draft {round_}", stop_reason="end_turn"), {"run": f"w{round_}"}
+            else:
+                out = reviews.pop(0)
+            res = _RunResult("r", "q", answer=_json2.dumps(out), stop_reason="end_turn", tool_calls=1)
+            res.extras["sources"] = [{"book": "b", "page_start": 1, "via": ["keyword_search"]}]
+            return res, {"run": f"{self.name}.{task}"}
+        finally:
+            stats["running"] -= 1
+
+    monkeypatch.setattr(_ra.Role, "run_subagent", run_subagent)
+    return stats
+
+
+GOOD = {"scores": {"coverage": 8, "grounding": 9, "accuracy": 8, "specificity": 7}, "summary": "ok", "issues": [], "gaps": []}
+WEAK = {"scores": {"coverage": 8, "grounding": 5, "accuracy": 8, "specificity": 7}, "summary": "thin", "issues": ["p. 1 unverified"],
+        "gaps": [{"question": "Check page 1", "specialist": "librarian", "why": "grounding"}]}
+
+
+async def _research(team):
+    await team.bus.publish(_Event("research.requested", "user", {"question": team.question}))
+    return await team.bus.run_until_finished(timeout_s=10)
+
+
+def test_research_choreography_accepts_a_good_draft_and_keeps_the_causal_chain(monkeypatch):
+    _fake_llm(monkeypatch, [GOOD])
+    team = _team()
+    done = asyncio.run(_research(team))
+    types = [e.type for e in team.bus.log]
+    assert done.data["reason"] == "accepted" and done.data["answer"] == "draft 1"
+    assert types.count("subquestion.opened") == 2 and types.count("findings.reported") == 2
+    # the writer drafted only after both findings were in
+    assert types.index("draft.ready") > max(i for i, t in enumerate(types) if t == "findings.reported")
+    by_id = {e.id: e for e in team.bus.log}
+    chain, e = [], done
+    while e:
+        chain.append(e.type)
+        e = by_id.get(e.caused_by)
+    assert chain[0] == "research.finished" and chain[-1] == "research.requested" and "review.completed" in chain
+
+
+def test_research_revises_until_the_round_limit_and_says_why_it_stopped(monkeypatch):
+    _fake_llm(monkeypatch, [WEAK, WEAK])
+    team = _team(_Ledger(1.0, max_rounds=2, min_score=7))
+    done = asyncio.run(_research(team))
+    types = [e.type for e in team.bus.log]
+    assert types.count("review.completed") == 2 and types.count("draft.ready") == 2
+    assert [e.data["id"] for e in team.bus.log if e.type == "subquestion.opened" and e.round == 2] == ["q3"]  # the critic's gap
+    assert "budget.exhausted" in types and done.data["reason"] == "max_rounds"
+    assert done.data["answer"].startswith("draft 2") and "p. 1 unverified" in done.data["answer"]
+
+
+def test_research_stops_when_the_budget_is_spent(monkeypatch):
+    _fake_llm(monkeypatch, [WEAK])
+    ledger = _Ledger(0.10, max_rounds=5, min_score=7)
+    ledger.add_llm_call("librarian", {"input_tokens": 1}, 0.12)
+    done = asyncio.run(_research(_team(ledger)))
+    assert done.data["reason"] == "budget" and done.data["rounds"] == 1
+
+
+def test_research_runs_subagents_concurrently_within_the_limit(monkeypatch):
+    plan = {"approach": "x", "sub_questions": [{"question": f"q{i}", "specialist": "librarian", "why": ""} for i in range(4)]}
+
+    async def slow(self, task):
+        await asyncio.sleep(0.05)
+
+    stats = _fake_llm(monkeypatch, [GOOD], specialist=slow, plan=plan)
+    team = _team(concurrency=2)
+    asyncio.run(_research(team))
+    assert stats["max"] == 2
+
+
+def test_research_survives_a_failing_specialist_and_a_failing_critic(monkeypatch):
+    async def boom(self, task):
+        if task == "q1":
+            raise RuntimeError("index missing")
+
+    _fake_llm(monkeypatch, [], specialist=boom)  # no reviews: the critic fails (pop from empty list)
+    team = _team()
+    done = asyncio.run(_research(team))
+    types = [e.type for e in team.bus.log]
+    assert "subquestion.failed" in types and "draft.ready" in types
+    assert "agent.failed" in types and "research.stalled" in types
+    assert done.data["reason"] == "stalled" and done.data["answer"].startswith("draft 1")
+
+
+def test_ledger_verdict_and_budget_veto():
+    from rag.agent.callbacks import ToolCall
+
+    ledger = _Ledger(0.05, 2, 7)
+    assert ledger.verdict({"a": 7, "b": 9}) == "accept" and ledger.verdict({"a": 6, "b": 10}) == "revise"
+    assert ledger.stop_reason(2) is None and ledger.stop_reason(3) == "max_rounds"
+    guard = _ra.LedgerCallback(ledger, "librarian")
+    asyncio.run(guard.before_tool(ToolCall("t", "keyword_search", "keyword", {}, 1)))  # under budget: allowed
+    ledger.add_llm_call("librarian", {"output_tokens": 10}, 0.06)
+    with pytest.raises(RuntimeError, match="budget"):
+        asyncio.run(guard.before_tool(ToolCall("t", "keyword_search", "keyword", {}, 1)))
+    assert ledger.stop_reason(2) == "budget"
+
+
+def test_agent_subset_tools_and_structured_output_params():
+    from rag.agent.loop import Agent
+    from rag.agent.tools import Tool, _schema
+
+    tk = SimpleNamespace(definitions=lambda web=True: [{"name": n} for n in ("keyword_search", "read_file", "web_search")],
+                         corpus=SimpleNamespace(books={}), vectors=None)
+    fmt = {"type": "json_schema", "schema": _schema({"x": {"type": "string"}}, ["x"])}
+    a = Agent(tk, client=object(), tool_names=["read_file"], system="sys", output_format=fmt, effort="low")
+    assert [d["name"] for d in a.tool_defs] == ["read_file"] and a.allowed_tools == {"read_file"}
+    p = a._settings(force_answer=True)
+    assert p["output_config"] == {"effort": "low", "format": fmt} and p["tool_choice"] == {"type": "none"}
+    bare = Agent(tk, client=object(), tool_names=[], system="sys")
+    assert bare.tool_defs == [] and "tool_choice" not in bare._settings(force_answer=True)
+
+
+def test_record_merges_deltas_per_subagent_scope():
+    from rag.server import _record
+
+    ev = []
+    a, b = {"run": "a"}, {"run": "b"}
+    for scope, text in ((a, "Hel"), (b, "Wor"), (a, "lo"), (b, "ld")):
+        _record(ev, {"type": "text_delta", "iteration": 1, "text": text, "scope": scope})
+    _record(ev, {"type": "text_delta", "iteration": 1, "text": "!"})  # unscoped: its own event
+    assert [(e.get("scope", {}).get("run"), e["text"]) for e in ev] == [("a", "Hello"), ("b", "World"), (None, "!")]
+
+
+def test_export_includes_the_research_process():
+    run = {"question": "Q", "asked_at": 0, "events": [
+        {"type": "tool_call", "name": "keyword_search", "input": {"query": "saga"}, "scope": {"agent": "librarian", "task": "q1"}},
+        {"type": "run_end", "answer": "inner", "scope": {"agent": "librarian"}},
+        {"type": "run_end", "answer": "Final [Book, p. 1]", "stop_reason": "accepted", "mode": "research", "usage": {"cost_usd": 0.2},
+         "research": {"approach": "split", "rounds": 1, "reason": "accepted",
+                      "sub_questions": [{"id": "q1", "round": 1, "specialist": "librarian", "question": "What?", "status": "reported", "confidence": "high"}],
+                      "reviews": [{"round": 1, "verdict": "accept", "threshold": 7, "scores": {"coverage": 8}, "summary": "fine", "issues": []}]}}]}
+    md = answer_markdown(run)
+    assert "Final [Book, p. 1]" in md and "inner" not in md
+    assert "## Research process" in md and "| q1 | 1 | librarian | What? | high confidence |" in md
+    assert "Review, round 1: accept" in md and "librarian (q1): `keyword_search" in md

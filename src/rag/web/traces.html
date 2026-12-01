@@ -30,6 +30,8 @@
     .tr-events details > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 64px 120px 1fr; gap: var(--s3); padding: var(--s2) var(--s3); font-size: var(--t-sm); align-items: baseline; }
     .tr-events details > summary::-webkit-details-marker { display: none; }
     .tr-events details[open] > summary { background: var(--surface-2); }
+    .tr-events.with-agent details > summary { grid-template-columns: 64px 130px 120px 1fr; }
+    .tr-agent { font-family: var(--mono); font-size: var(--t-xs); color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tr-t { color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; font-size: var(--t-xs); }
     .tr-ev { font-family: var(--mono); font-size: var(--t-xs); font-weight: 600; }
     .tr-sum { color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

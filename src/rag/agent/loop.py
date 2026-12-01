@@ -43,22 +43,35 @@ class Conversation:
 class Agent:
     def __init__(self, toolkit: Toolkit, client: anthropic.AsyncAnthropic | None = None,
                  model: str = settings.claude_model, effort: str = settings.effort,
-                 max_iterations: int = settings.max_agent_iterations, web_search: bool = settings.web_search):
+                 max_iterations: int = settings.max_agent_iterations, web_search: bool = settings.web_search,
+                 *, tool_names: list[str] | None = None, system: str | None = None,
+                 output_format: dict | None = None, label: str = "assistant"):
+        """The chat agent by default. Research subagents pass `tool_names` (a subset
+        of the toolkit, possibly empty), their own `system` prompt, and a JSON
+        `output_format` (structured outputs) for their final answer."""
         self.toolkit = toolkit
         self.client = client or anthropic.AsyncAnthropic()
         self.model = model
         self.effort = effort
         self.max_iterations = max_iterations
         self.web_search = web_search
-        self.system = system_prompt(toolkit, web_search=web_search)  # stable across runs -> prompt-cacheable
+        self.label = label
+        self.output_format = output_format
+        self.system = system or system_prompt(toolkit, web_search=web_search)  # stable across runs -> prompt-cacheable
         self._turn_meta: dict[str, Any] = {}  # timing + request id of the turn being streamed
-        self.tool_defs = toolkit.definitions(web=web_search)
+        defs = toolkit.definitions(web=web_search)
+        if tool_names is not None:
+            defs = [d for d in defs if d["name"] in tool_names]
+        self.tool_defs = defs
+        self.allowed_tools = {d["name"] for d in defs}
 
     async def run(self, conversation: Conversation, question: str, callbacks: CallbackManager) -> RunResult:
         run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         result = RunResult(run_id=run_id, question=question, model=self.model)
         t0 = time.time()
-        await callbacks.emit("on_run_start", run_id, question, {"model": self.model, "effort": self.effort, "web_search": self.web_search, "tools": [d["name"] for d in self.tool_defs]})
+        await callbacks.emit("on_run_start", run_id, question, {"model": self.model, "effort": self.effort, "web_search": self.web_search,
+                                                                "tools": [d["name"] for d in self.tool_defs], "agent": self.label,
+                                                                "structured_output": self.output_format is not None})
 
         snapshot = len(conversation.messages)
         conversation.messages.append({"role": "user", "content": question})
@@ -141,17 +154,19 @@ class Agent:
             model=self.model,
             max_tokens=32000,
             thinking={"type": "adaptive", "display": "summarized"},
-            output_config={"effort": self.effort},
+            output_config={"effort": self.effort, **({"format": self.output_format} if self.output_format else {})},
             cache_control={"type": "ephemeral"},
             betas=[FALLBACK_BETA],
             fallbacks="default",  # if the model declines on policy grounds, the server retries on a fallback model
         )
-        if force_answer:
+        if force_answer and self.tool_defs:
             params["tool_choice"] = {"type": "none"}
         return params
 
     async def _stream_turn(self, conv: Conversation, cb: CallbackManager, iteration: int, force_answer: bool):
-        params = {**self._settings(force_answer), "system": self.system, "tools": self.tool_defs, "messages": conv.messages}
+        params = {**self._settings(force_answer), "system": self.system, "messages": conv.messages}
+        if self.tool_defs:  # a tool-less subagent (planner, writer) sends no tools at all
+            params["tools"] = self.tool_defs
         t0 = time.time()
         meta = self._turn_meta
         async with self.client.beta.messages.stream(**params) as stream:
@@ -176,8 +191,8 @@ class Agent:
 
     async def _run_tool(self, block, iteration: int, cb: CallbackManager) -> dict:
         tool = self.toolkit.tools.get(block.name)
-        if tool is not None and tool.family == "web" and not self.web_search:
-            tool = None  # web tools are switched off for this question
+        if tool is not None and tool.name not in self.allowed_tools:
+            tool = None  # not offered to this agent (web switched off, or outside a subagent's toolset)
         raw = block.input if isinstance(block.input, dict) else {}
         call = ToolCall(block.id, block.name, tool.family if tool else "unknown", dict(raw), iteration, raw_input=to_jsonable(raw))
         call.stage("received")

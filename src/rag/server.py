@@ -25,6 +25,7 @@ from rag.config import settings
 from rag.export import answer_markdown, markdown_to_pdf
 from rag.ingest.jobs import MAX_UPLOAD_BYTES, JobManager, UploadError
 from rag.logs import setup_logging
+from rag.research.session import ResearchSession
 from rag.store import Store
 from rag.text import slugify
 
@@ -168,6 +169,7 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     effort: str | None = None
     web: bool | None = None  # allow web search for this question (default: RAG_WEB_SEARCH)
+    mode: Literal["chat", "research"] = "chat"  # research: the choreographed team of subagents
 
 
 @app.post("/api/chat")
@@ -182,8 +184,9 @@ async def chat(req: ChatRequest):
         raise HTTPException(409, "this conversation is already answering a question")
 
     queue: asyncio.Queue = asyncio.Queue()
-    record = {"question": req.message, "effort": effort, "asked_at": time.time(), "events": []}
-    agent = Agent(state.toolkit, effort=effort, web_search=settings.web_search if req.web is None else req.web)
+    record = {"question": req.message, "effort": effort, "asked_at": time.time(), "events": [], "mode": req.mode}
+    web = settings.web_search if req.web is None else req.web
+    toolkit = state.toolkit
     # Register the run now so the browser learns its index (used for export).
     runs = state.ui_runs.setdefault(conv.id, [])
     runs.append(record)
@@ -192,8 +195,16 @@ async def chat(req: ChatRequest):
     async def run():
         async with lock:
             try:
-                streaming = StreamingCallback(queue, sink=lambda ev: _record(record["events"], ev))
-                await agent.run(conv, req.message, default_callbacks(streaming))
+                sink = lambda ev: _record(record["events"], ev)  # noqa: E731
+                if req.mode == "research":
+                    root = StreamingCallback(queue, sink=sink)
+                    session = ResearchSession(
+                        toolkit, web=web, effort=effort, emit=root.emit,
+                        scoped_emitters=lambda scope: [StreamingCallback(queue, sink=sink, scope=scope, t0=root.t0)])
+                    await session.run(conv, req.message)
+                else:
+                    streaming = StreamingCallback(queue, sink=sink)
+                    await Agent(toolkit, effort=effort, web_search=web).run(conv, req.message, default_callbacks(streaming))
             finally:
                 # Saved even if the browser went away; a cancelled run was already rolled back.
                 try:
@@ -283,9 +294,18 @@ async def get_trace(run_id: str):
 
 def _record(events: list[dict], ev: dict) -> None:
     """Keep a replayable copy of the run, merging streamed deltas into one event."""
-    last = events[-1] if events else None
-    if ev["type"] in ("thinking_delta", "text_delta") and last and last["type"] == ev["type"] and last["iteration"] == ev["iteration"]:
-        last["text"] += ev["text"]
+    # Research subagents stream concurrently, so a delta merges only into the
+    # latest delta of the same subagent run (scope) and LLM call.
+    if ev["type"] in ("thinking_delta", "text_delta"):
+        run = (ev.get("scope") or {}).get("run")
+        for last in reversed(events[-12:]):
+            if (last.get("scope") or {}).get("run") != run:
+                continue
+            if last["type"] == ev["type"] and last["iteration"] == ev["iteration"]:
+                last["text"] += ev["text"]
+                return
+            break
+        events.append(dict(ev))
     else:
         events.append(dict(ev))
 

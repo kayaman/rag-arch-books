@@ -22,13 +22,16 @@ let current = null;
 
 function summary(ev) {
   switch (ev.event) {
-    case "run_start": return `${ev.question}  (${ev.config?.model}, effort ${ev.config?.effort})`;
+    case "run_start": return `${ev.question}  (${ev.config?.mode === "research" ? "research · " : ""}${ev.config?.model}, effort ${ev.config?.effort})`;
     case "llm_request": return `call ${ev.iteration}: ${ev.total_messages} messages, ${ev.new_messages?.length ?? 0} new${ev.params?.tool_choice ? `, tool_choice=${ev.params.tool_choice.type}` : ""}`;
     case "llm_end": return `call ${ev.iteration}: stop=${ev.stop_reason} · in ${ev.usage?.input_tokens} · cached ${ev.usage?.cache_read_input_tokens} · out ${ev.usage?.output_tokens} · first token ${fmtMs(ev.ttft_ms)} · ${fmtMs(ev.duration_ms)}${ev.request_id ? ` · ${ev.request_id}` : ""}`;
     case "tool_call": return `${ev.name}(${short(ev.input, 120)})`;
     case "tool_result": return ev.error ? `${ev.name} FAILED after ${fmtMs(ev.duration_ms)}: ${ev.error}` : `${ev.name} ok in ${fmtMs(ev.duration_ms)} · ${(ev.text || "").length.toLocaleString()} chars`;
     case "run_end": return `stop=${ev.stop_reason} · ${ev.iterations} LLM calls · ${ev.tool_calls} tool calls · ${fmtMs(ev.duration_ms)} · $${(ev.extras?.usage?.cost_usd ?? 0).toFixed(4)}`;
     case "error": return ev.error;
+    case "bus": return `${ev.source} ⇢ ${ev.type} · round ${ev.round}${ev.caused_by ? ` · caused by ${ev.caused_by}` : ""} · ${short(ev.data, 110)}`;
+    case "agent_start": return `${ev.config?.agent} on ${ev.config?.model} (effort ${ev.config?.effort}) · tools: ${(ev.config?.tools || []).join(", ") || "none"}`;
+    case "agent_end": return `stop=${ev.stop_reason} · ${ev.iterations} LLM calls · ${ev.tool_calls} tool calls · ${fmtMs(ev.duration_ms)} · $${(ev.extras?.usage?.cost_usd ?? 0).toFixed(4)}`;
     default: return short(ev, 160);
   }
 }
@@ -54,17 +57,27 @@ async function openRun(runId) {
   if (!res.ok) { $("#tr-detail").replaceChildren(h("div", { class: "tr-empty" }, `Could not load ${runId}.`)); return; }
   const { events } = await res.json();
   const meta = runs.find((r) => r.run_id === runId) || {};
+  // Research runs: every line is tagged with the agent that produced it (bus events by their publisher).
+  const who = (e) => e.scope ? `${e.scope.agent}:${e.scope.task}` : e.event === "bus" ? e.source : "";
+  const agentOf = (e) => e.scope?.agent || (e.event === "bus" ? e.source : "run");
   const types = [...new Set(events.map((e) => e.event))];
-  const hidden = new Set();
-  const list = h("ul", { class: "tr-events" });
-  const draw = () => list.replaceChildren(...events.filter((e) => !hidden.has(e.event)).map((e) => h("li", { class: `ev-${e.event}` },
+  const agents = [...new Set(events.map(agentOf))];
+  const hidden = new Set(), hiddenAgents = new Set();
+  const research = agents.length > 1;
+  const list = h("ul", { class: `tr-events${research ? " with-agent" : ""}` });
+  const draw = () => list.replaceChildren(...events.filter((e) => !hidden.has(e.event) && !hiddenAgents.has(agentOf(e))).map((e) => h("li", { class: `ev-${e.event}` },
     h("details", {},
-      h("summary", {}, h("span", { class: "tr-t" }, `${e.t.toFixed(2)} s`), h("span", { class: "tr-ev" }, e.event), h("span", { class: "tr-sum", title: summary(e) }, summary(e))),
+      h("summary", {}, h("span", { class: "tr-t" }, `${e.t.toFixed(2)} s`),
+        research ? h("span", { class: "tr-agent", title: who(e) }, who(e)) : null,
+        h("span", { class: "tr-ev" }, e.event), h("span", { class: "tr-sum", title: summary(e) }, summary(e))),
       h("pre", { class: "raw" }, JSON.stringify(e, null, 2))))));
-  const filters = h("div", { class: "tr-filters", role: "group", "aria-label": "Show event types" }, types.map((t) => {
-    const box = h("input", { type: "checkbox", checked: true, onchange: () => { box.checked ? hidden.delete(t) : hidden.add(t); draw(); } });
-    return h("label", {}, box, `${t} (${events.filter((e) => e.event === t).length})`);
+  const chips = (label, values, set, count) => h("div", { class: "tr-filters", role: "group", "aria-label": label }, values.map((t) => {
+    const box = h("input", { type: "checkbox", checked: true, onchange: () => { box.checked ? set.delete(t) : set.add(t); draw(); } });
+    return h("label", {}, box, `${t} (${count(t)})`);
   }));
+  const filters = h("div", {},
+    chips("Show event types", types, hidden, (t) => events.filter((e) => e.event === t).length),
+    research ? chips("Show agents", agents, hiddenAgents, (a) => events.filter((e) => agentOf(e) === a).length) : null);
   draw();
   $("#tr-detail").replaceChildren(
     h("h2", {}, meta.question || runId),

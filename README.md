@@ -116,6 +116,24 @@ claude mcp add --transport http library http://localhost:8765/mcp
 - **Local by default.** It binds to 127.0.0.1 with DNS-rebinding protection. The tools return the books' text, so binding elsewhere (`--host 0.0.0.0`) requires a bearer token: set `RAG_MCP_TOKEN` (or pass `--token`), then add `--header "Authorization: Bearer $RAG_MCP_TOKEN"` to `claude mcp add`.
 - **API keys.** Vector and hybrid search embed the query with Voyage, so they need `VOYAGE_API_KEY`. The other tools are fully local. Web search follows `RAG_WEB_SEARCH`.
 
+## Research mode
+
+Tick **Research** next to the message box (or run `uv run rag research "question"` in the terminal), and a team of subagents works on the question until a critic judges the answer good enough:
+
+| Agent | Does | Tools |
+|---|---|---|
+| Planner | splits the question into 2–4 standalone sub-questions and assigns each to a specialist; turns the critic's gaps into the next round | none (structured output) |
+| Librarian | finds and reads the passages that answer a sub-question | hybrid, keyword, semantic search, read_file |
+| Cartographer | maps which books cover a concept, how ideas connect, how books are organised | explore_concept, find_connection, list_dir, grep, read_file |
+| Web scout | checks the web for what the books can't know (only when Web is on) | web_search, fetch_url |
+| Writer | turns all findings into the answer, and redrafts from the critic's review | none |
+| Critic | spot-checks the key citations against the books and scores the draft on coverage, grounding, accuracy and specificity | keyword_search, read_file (structured output) |
+
+- **Choreography, not orchestration.** Agents never call each other: each reacts to events on a bus (`research/bus.py`) and publishes its own (`plan.proposed`, `subquestion.opened`, `findings.reported`, `draft.ready`, `review.completed`, `budget.exhausted`, `research.finished`). Every event records the event that caused it.
+- **Good enough, in code.** The critic gives scores; the verdict is computed: accept when every score is at least `RAG_RESEARCH_MIN_SCORE` (default 7). Otherwise the planner opens the critic's follow-up questions as a new round, unless the shared ledger says the round limit (`RAG_RESEARCH_MAX_ROUNDS`, default 2) or budget (`RAG_RESEARCH_BUDGET_USD`, default $0.40) is reached. The budget is also enforced mid-run by an interceptor callback that vetoes further tool calls.
+- **Every step is debuggable.** Each subagent runs on the same agent loop as the chat, with its own scoped callbacks, so its panel shows the same steps, tool cards, Request/Response panels and timeline as a normal answer. The research card adds the plan with live status, a swimlane chart of the choreography (agent activity bars, bus events and their causal links), the full event log with raw JSON, each round's review with score bars, cost by agent, and a timeline across agents. The whole run is one trace in `/traces`, filterable by agent, and the terminal command prints every bus event and tool call.
+- Subagents run on `RAG_RESEARCH_WORKER_MODEL` (default: the chat model) at `RAG_RESEARCH_WORKER_EFFORT=low`, the critic at `RAG_RESEARCH_CRITIC_EFFORT=medium`, at most `RAG_RESEARCH_CONCURRENCY=3` at a time. A typical question costs $0.20–0.40 and takes about a minute. Follow-up questions in normal chat see the research answer.
+
 ## Saved conversations
 
 Conversations are stored in `data/rag.db` (SQLite) after every answer. They survive server restarts: the sidebar lists them, the page reopens the last one, and you can keep asking follow-ups (the full Claude message history is saved exactly as the API returned it). Hover a conversation and click **×** twice to delete it.
@@ -135,6 +153,7 @@ src/rag/
   ingest/              extract · library · chunking · index_terms · graph_build · embed · pipeline
   search/              corpus · keyword (BM25) · vector · hybrid (RRF) · graph · structure
   agent/               tools · callbacks · loop · prompts · runner
+  research/            bus (events + ledger) · agents · prompts · session
   server.py            FastAPI: /api/chat (SSE), /api/info, /api/conversations, /api/books, /pdf/<slug>
   mcp_server.py        the search tools as an MCP server (streamable HTTP)
   web/                 index.html · styles.css · app.js (no build step; marked + DOMPurify vendored)

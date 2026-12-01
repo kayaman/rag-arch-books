@@ -33,7 +33,8 @@ hr { border: 0; border-top: 1px solid #b6c0ba; }
 
 
 def _run_end(run: dict) -> dict | None:
-    return next((e for e in reversed(run.get("events", [])) if e.get("type") == "run_end"), None)
+    # The run's own end, not a research subagent's (those carry a scope).
+    return next((e for e in reversed(run.get("events", [])) if e.get("type") == "run_end" and not e.get("scope")), None)
 
 
 def _page_label(pages: list[tuple[int, int]]) -> str:
@@ -94,12 +95,40 @@ def answer_markdown(run: dict) -> str:
         lines += ["## Web sources", ""]
         lines += [f"- [{s.get('book_title') or s['url']}]({s['url']})" for s in web]
         lines.append("")
+    research = end.get("research")
+    if research:
+        lines += _research_section(research)
     if calls:
         lines += ["## Research steps", ""]
-        lines += [f"{i}. `{_call_label(c)}`" for i, c in enumerate(calls, 1)]
+        for i, c in enumerate(calls, 1):
+            who = f"{c['scope']['agent']} ({c['scope']['task']}): " if c.get("scope") else ""
+            lines.append(f"{i}. {who}`{_call_label(c)}`")
         lines.append("")
     lines.append("*Exported from Library RAG.*")
     return "\n".join(lines) + "\n"
+
+
+def _research_section(r: dict) -> list[str]:
+    """Research mode: the plan, each sub-question's outcome, and the critic's scores per round."""
+    reason = {"accepted": "the reviewer accepted the answer", "max_rounds": "the round limit was reached",
+              "budget": "the budget was reached", "stalled": "the team could not continue"}.get(r.get("reason"), r.get("reason"))
+    lines = ["## Research process", "", f"*{r.get('rounds', 0)} round(s); stopped because {reason}.*", ""]
+    if r.get("approach"):
+        lines += [f"**Plan:** {r['approach']}", ""]
+    if r.get("sub_questions"):
+        lines += ["| # | Round | Specialist | Sub-question | Outcome |", "|---|---|---|---|---|"]
+        for q in r["sub_questions"]:
+            outcome = f"{q.get('confidence')} confidence" if q.get("status") == "reported" else q.get("status")
+            lines.append(f"| {q['id']} | {q['round']} | {q['specialist']} | {q['question'].replace('|', '/')} | {outcome} |")
+        lines.append("")
+    for rv in r.get("reviews", []):
+        scores = ", ".join(f"{k} {v}" for k, v in (rv.get("scores") or {}).items())
+        lines += [f"**Review, round {rv['round']}: {rv.get('verdict')}** ({scores}; pass mark {rv.get('threshold')})", ""]
+        if rv.get("summary"):
+            lines += [rv["summary"], ""]
+        lines += [f"- {i}" for i in rv.get("issues") or []]
+        lines.append("")
+    return lines
 
 
 def markdown_to_pdf(md_text: str, title: str = "Library RAG answer") -> bytes:

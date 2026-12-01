@@ -1,4 +1,4 @@
-"""Command line: `uv run rag ingest | serve | mcp | ask "question"`."""
+"""Command line: `uv run rag ingest | serve | mcp | ask "question" | research "question"`."""
 
 from __future__ import annotations
 
@@ -31,12 +31,16 @@ def main() -> None:
     p_ask.add_argument("question", nargs="+")
     p_ask.add_argument("--effort", default=None)
 
+    p_res = sub.add_parser("research", help="research a question with the choreographed team of subagents, printing every event")
+    p_res.add_argument("question", nargs="+")
+    p_res.add_argument("--effort", default=None)
+
     args = parser.parse_args()
 
     from rag.logs import setup_logging
 
     # The terminal `ask` already prints every step, so keep its log output quiet.
-    setup_logging("warning" if args.cmd == "ask" and "RAG_LOG_LEVEL" not in os.environ else None)
+    setup_logging("warning" if args.cmd in ("ask", "research") and "RAG_LOG_LEVEL" not in os.environ else None)
 
     if args.cmd == "ingest":
         from rag.ingest.pipeline import run
@@ -59,3 +63,7 @@ def main() -> None:
         from rag.agent.runner import ask_in_terminal
 
         sys.exit(asyncio.run(ask_in_terminal(" ".join(args.question), effort=args.effort)))
+    elif args.cmd == "research":
+        from rag.agent.runner import research_in_terminal
+
+        sys.exit(asyncio.run(research_in_terminal(" ".join(args.question), effort=args.effort)))

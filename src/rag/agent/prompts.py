@@ -9,9 +9,22 @@ if TYPE_CHECKING:
     from rag.agent.tools import Toolkit
 
 
+def catalog(toolkit: "Toolkit") -> str:
+    """The library as a bullet list: title, slug, size. Shared by every agent's prompt."""
+    books = sorted(toolkit.corpus.books.values(), key=lambda b: b.title)
+    return "\n".join(f"- {b.title} [{b.slug}] ({b.page_count} pp., {b.chapters} chapters)" for b in books)
+
+
+CITATION_RULES = (
+    "- Cite inline as [Book Title, p. N], using the PDF page numbers shown in tool results "
+    "(for a range, [Book Title, pp. N-M]). Use the exact book titles listed in the library.\n"
+    "- Cite web sources as markdown links: [Page title](URL). Never present web content as coming from the books."
+)
+
+
 def system_prompt(toolkit: "Toolkit", web_search: bool = False) -> str:
     books = sorted(toolkit.corpus.books.values(), key=lambda b: b.title)
-    catalog = "\n".join(f"- {b.title} [{b.slug}] ({b.page_count} pp., {b.chapters} chapters)" for b in books)
+    catalog_text = catalog(toolkit)
     vector_note = (
         "" if toolkit.vectors is not None
         else "\nNote: the vector index is not built in this deployment, so semantic_search is unavailable and hybrid_search runs on keywords only.\n"
@@ -30,7 +43,7 @@ def system_prompt(toolkit: "Toolkit", web_search: bool = False) -> str:
     return f"""You are a research assistant answering questions from a private library of {len(books)} software-architecture books. Answer only from what the tools return, never from general knowledge alone, and cite every claim.
 
 ## The library
-{catalog}
+{catalog_text}
 
 ## Your tools
 - Keyword (keyword_search): exact terms, names, acronyms, "quoted phrases".
