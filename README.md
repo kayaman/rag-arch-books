@@ -11,6 +11,7 @@ The agent has four families of search and chooses among them per question:
 | **Hybrid** | `hybrid_search` | BM25 and vector rankings fused with Reciprocal Rank Fusion | a safe default |
 | **Graph** | `explore_concept`, `find_connection` | concept graph built from the books' back-of-book indexes | "which books cover X", "how does X relate to Y" |
 | **Structure** | `list_dir`, `read_file`, `grep` | the library rendered as a markdown folder tree | reading around a hit, chapter/outline questions |
+| **Web** | `web_search`, `fetch_url` | DuckDuckGo result URLs, then our own page reader: HTML → text, passages ranked with BM25 | recent facts, things the books don't cover |
 
 ## Quick start
 
@@ -71,6 +72,17 @@ To add a feature such as a budget cap, a tool-call allowlist or a metrics export
 - After `RAG_MAX_ITERATIONS` LLM calls, a mid-conversation system message tells Claude to answer with what it has (`tool_choice: none`).
 
 A typical question costs about $0.10–0.30 at medium effort.
+
+## Web search (from scratch)
+
+`web_search` gets result URLs from DuckDuckGo's plain-HTML results page (no API key), then does the rest itself (`src/rag/search/websearch.py`): fetches the top pages in parallel, extracts readable text from the HTML with the standard-library parser (dropping navigation, scripts and footers), packs paragraphs into passages and ranks them against the query with the same BM25 as the library. `fetch_url` reads one page the same way.
+
+- The library comes first: the prompt tells Claude to use the web only when the books fall short, and to cite web pages as links.
+- Web text is marked as untrusted, so Claude treats it as information, not instructions.
+- Only public http(s) addresses are fetched; private, loopback and link-local addresses are refused, including after redirects. Pages are capped at 2 MB and 10 s.
+- Fetched pages are cached for a day in `data/web_cache/`.
+- If DuckDuckGo rate-limits, the tool reports an error; it never tries to get around the block.
+- Toggle it per question with **Web** next to Effort, or disable it by default with `RAG_WEB_SEARCH=0`.
 
 ## Saved conversations
 

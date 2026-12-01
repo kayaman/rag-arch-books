@@ -159,7 +159,7 @@ class CitationCollector(AgentCallback):
         if error or output is None:
             return
         for s in output.sources:
-            key = (s.get("book"), s.get("page_start"), s.get("chunk_id"))
+            key = (s.get("book"), s.get("page_start"), s.get("chunk_id"), s.get("url"))
             if key not in self.sources:
                 self.sources[key] = {**s, "via": [call.name]}
             elif call.name not in self.sources[key]["via"]:

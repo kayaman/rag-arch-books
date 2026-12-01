@@ -78,6 +78,7 @@ async def info():
         "model": settings.claude_model,
         "effort": settings.effort,
         "efforts": EFFORTS,
+        "web_search": settings.web_search,
         "anthropic_key": bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")),
         "voyage_key": bool(os.environ.get("VOYAGE_API_KEY")),
         "stats": tk.stats(),
@@ -113,6 +114,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = None
     effort: str | None = None
+    web: bool | None = None  # allow web search for this question (default: RAG_WEB_SEARCH)
 
 
 @app.post("/api/chat")
@@ -128,7 +130,7 @@ async def chat(req: ChatRequest):
 
     queue: asyncio.Queue = asyncio.Queue()
     record = {"question": req.message, "effort": effort, "asked_at": time.time(), "events": []}
-    agent = Agent(state.toolkit, effort=effort)
+    agent = Agent(state.toolkit, effort=effort, web_search=settings.web_search if req.web is None else req.web)
     # Register the run now so the browser learns its index (used for export).
     runs = state.ui_runs.setdefault(conv.id, [])
     runs.append(record)

@@ -47,6 +47,10 @@ class Settings:
     claude_model: str = _env("RAG_CLAUDE_MODEL", "claude-sonnet-5-5")
     effort: str = _env("RAG_EFFORT", "medium")  # low | medium | high | xhigh | max
     max_agent_iterations: int = int(_env("RAG_MAX_ITERATIONS", "16"))
+    # From-scratch web search (DuckDuckGo results + our own page reader). The UI
+    # can switch it off per question; this is the default.
+    web_search: bool = _env("RAG_WEB_SEARCH", "1").lower() not in ("0", "false", "no", "off")
+    web_fetch_pages: int = int(_env("RAG_WEB_FETCH_PAGES", "3"))  # result pages read per search
 
     voyage_model: str = _env("RAG_VOYAGE_MODEL", "voyage-4")
     embedding_dim: int = int(_env("RAG_EMBED_DIM", "1024"))

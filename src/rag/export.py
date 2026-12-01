@@ -89,6 +89,11 @@ def answer_markdown(run: dict) -> str:
         lines += ["---", "", "## Sources", ""]
         lines += [f"- *{title}*, {pages}" for title, pages in sources]
         lines.append("")
+    web = list({s["url"]: s for s in end.get("sources") or [] if s.get("url")}.values())
+    if web:
+        lines += ["## Web sources", ""]
+        lines += [f"- [{s.get('book_title') or s['url']}]({s['url']})" for s in web]
+        lines.append("")
     if calls:
         lines += ["## Research steps", ""]
         lines += [f"{i}. `{_call_label(c)}`" for i, c in enumerate(calls, 1)]

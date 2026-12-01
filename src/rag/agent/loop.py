@@ -43,21 +43,22 @@ class Conversation:
 class Agent:
     def __init__(self, toolkit: Toolkit, client: anthropic.AsyncAnthropic | None = None,
                  model: str = settings.claude_model, effort: str = settings.effort,
-                 max_iterations: int = settings.max_agent_iterations):
+                 max_iterations: int = settings.max_agent_iterations, web_search: bool = settings.web_search):
         self.toolkit = toolkit
         self.client = client or anthropic.AsyncAnthropic()
         self.model = model
         self.effort = effort
         self.max_iterations = max_iterations
-        self.system = system_prompt(toolkit)  # stable across runs -> prompt-cacheable
+        self.web_search = web_search
+        self.system = system_prompt(toolkit, web_search=web_search)  # stable across runs -> prompt-cacheable
         self._turn_meta: dict[str, Any] = {}  # timing + request id of the turn being streamed
-        self.tool_defs = toolkit.definitions()
+        self.tool_defs = toolkit.definitions(web=web_search)
 
     async def run(self, conversation: Conversation, question: str, callbacks: CallbackManager) -> RunResult:
         run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         result = RunResult(run_id=run_id, question=question, model=self.model)
         t0 = time.time()
-        await callbacks.emit("on_run_start", run_id, question, {"model": self.model, "effort": self.effort, "tools": list(self.toolkit.tools)})
+        await callbacks.emit("on_run_start", run_id, question, {"model": self.model, "effort": self.effort, "web_search": self.web_search, "tools": [d["name"] for d in self.tool_defs]})
 
         snapshot = len(conversation.messages)
         conversation.messages.append({"role": "user", "content": question})
@@ -175,6 +176,8 @@ class Agent:
 
     async def _run_tool(self, block, iteration: int, cb: CallbackManager) -> dict:
         tool = self.toolkit.tools.get(block.name)
+        if tool is not None and tool.family == "web" and not self.web_search:
+            tool = None  # web tools are switched off for this question
         raw = block.input if isinstance(block.input, dict) else {}
         call = ToolCall(block.id, block.name, tool.family if tool else "unknown", dict(raw), iteration, raw_input=to_jsonable(raw))
         call.stage("received")

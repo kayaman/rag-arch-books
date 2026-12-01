@@ -54,6 +54,7 @@ const FAMILIES = {
   hybrid: { label: "Hybrid", desc: "BM25 + vector, RRF" },
   graph: { label: "Graph", desc: "concept graph from indexes" },
   structure: { label: "Structure", desc: "library as a filesystem" },
+  web: { label: "Web", desc: "DuckDuckGo + page reader, BM25" },
 };
 
 // ---------------------------------------------------------------------------
@@ -80,7 +81,8 @@ const pdfHref = (slug, page) => `/pdf/${encodeURIComponent(slug)}#page=${page}`;
 // ---------------------------------------------------------------------------
 // Markdown with clickable citations
 // ---------------------------------------------------------------------------
-const CITE_PART = /^(.+?),\s*(pp?)\.\s*(\d+)(?:\s*[-–]\s*(\d+))?$/;
+// "Book, p. 12" · "Book, pp. 12-14" · "Book, pp. 292-293, 302-303"
+const CITE_PART = /^(.+?),\s*(pp?)\.\s*(\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*)$/;
 
 function linkCitations(md) {
   return md.replace(/\[([^\[\]\n]{3,300}?)\](?!\()/g, (whole, inner) => {
@@ -91,10 +93,11 @@ function linkCitations(md) {
       if (!m) return whole;
       const slug = bookSlugForTitle(m[1]);
       if (!slug) return whole;
-      const pages = m[4] ? `${m[3]}–${m[4]}` : m[3];
+      const pages = m[3].replace(/\s*[-–]\s*/g, "–").replace(/\s*,\s*/g, ", ");
+      const firstPage = parseInt(m[3], 10);
       const title = state.bookBySlug[slug]?.title || m[1];
       const short = title.length > 26 ? title.slice(0, 24).trimEnd() + "…" : title;
-      links.push(`<a class="cite" href="${pdfHref(slug, m[3])}" target="_blank" rel="noopener" title="${esc(title)}, p. ${pages}">${esc(short)} · ${pages}</a>`);
+      links.push(`<a class="cite" href="${pdfHref(slug, firstPage)}" target="_blank" rel="noopener" title="${esc(title)}, p. ${pages}">${esc(short)} · ${pages}</a>`);
     }
     return links.join("");
   });
@@ -102,7 +105,11 @@ function linkCitations(md) {
 
 function renderMarkdown(md) {
   const html = marked.parse(linkCitations(md || ""), { gfm: true, breaks: false });
-  return DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+  const clean = DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+  const tpl = document.createElement("template");
+  tpl.innerHTML = clean;
+  tpl.content.querySelectorAll('a[href^="http"]').forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; a.classList.add("ext"); });
+  return tpl.innerHTML;
 }
 
 // ---------------------------------------------------------------------------
@@ -125,6 +132,10 @@ function argsSummary(name, input) {
       return `${input.path}${input.page ? ` @ page ${input.page}` : input.start_line ? `:${input.start_line}` : ""}`;
     case "grep":
       return `/${input.pattern}/ in /${input.path || ""}`;
+    case "web_search":
+      return `“${input.query ?? ""}”`;
+    case "fetch_url":
+      return `${input.url}${input.query ? ` · “${input.query}”` : ""}`;
     default:
       return JSON.stringify(input);
   }
@@ -316,6 +327,35 @@ R.grep = (d) => {
         h("div", { class: "hit-path mono" }, `${m.file}:${m.line}${m.page ? ` · p. ${m.page}` : ""}`),
         highlightInto(h("p", { class: "snippet" }), m.text, rx))))));
 };
+
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+
+R.web_search = (d) => h("div", {},
+  h("div", { class: "kv" },
+    h("span", {}, "engine ", h("b", {}, "DuckDuckGo")),
+    h("span", {}, "results ", h("b", {}, d.results.length)),
+    h("span", {}, "pages read ", h("b", {}, d.results.filter((r) => r.fetched).length)),
+    h("span", {}, "passage ranking ", h("b", {}, "BM25"))),
+  h("ul", { class: "hits" }, d.results.map((r) => h("li", { class: "hit" },
+    h("div", { class: "hit-rank" }, `#${r.rank}`),
+    h("div", {},
+      h("div", { class: "hit-head" },
+        h("a", { class: "hit-book", href: r.url, target: "_blank", rel: "noopener noreferrer" }, r.title),
+        h("span", { class: "hit-pages" }, hostOf(r.url))),
+      r.snippet ? h("div", { class: "hit-path" }, r.snippet) : null,
+      r.error ? h("div", { class: "error-box" }, `Not read: ${r.error}`) : null,
+      (r.passages || []).map((p) => h("div", {},
+        h("div", { class: "score" }, h("span", { class: "chip fam" }, `BM25 ${p.score}`)),
+        h("p", { class: "snippet" }, p.text))))))));
+
+R.fetch_url = (d) => h("div", {},
+  h("div", { class: "kv" },
+    h("span", {}, "page ", h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer" }, d.title || hostOf(d.url))),
+    h("span", {}, "paragraphs ", h("b", {}, d.paragraphs)),
+    d.query ? h("span", {}, "ranked for ", h("b", {}, `“${d.query}”`)) : h("span", {}, h("b", {}, "first passages"))),
+  h("ul", { class: "hits" }, d.passages.map((p, i) => h("li", { class: "hit" },
+    h("div", { class: "hit-rank" }, `#${i + 1}`),
+    h("div", {}, d.query ? h("div", { class: "score" }, h("span", { class: "chip fam" }, `BM25 ${p.score}`)) : null, h("p", { class: "snippet" }, p.text))))));
 
 // ---------------------------------------------------------------------------
 // A Turn: one question, its trace of steps, and the answer
@@ -588,9 +628,11 @@ class Turn {
     this.showAnswer(ev.answer || "", false);
 
     const foot = [];
-    const sources = (ev.sources || []).filter((x) => x.page_start);
+    const sources = (ev.sources || []).filter((x) => x.page_start || x.url);
     if (sources.length) {
-      const items = sources.slice(0, 60).map((x) => h("li", {},
+      const items = sources.slice(0, 60).map((x) => x.url ? h("li", {},
+        h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.book_title || hostOf(x.url)), ` — web, ${hostOf(x.url)}`,
+        h("span", { class: "edge-label" }, `  via ${x.via.join(", ")}`)) : h("li", {},
         h("a", { href: pdfHref(x.book, x.page_start), target: "_blank", rel: "noopener" }, `${x.book_title}, p. ${x.page_start}`),
         x.section ? ` — ${x.section.split(" > ").slice(-1)[0]}` : "",
         h("span", { class: "edge-label" }, `  via ${x.via.join(", ")}`)));
@@ -690,7 +732,7 @@ async function ask(question) {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question, conversation_id: state.conversationId, effort: $("#effort").value }),
+      body: JSON.stringify({ message: question, conversation_id: state.conversationId, effort: $("#effort").value, web: $("#web-search").checked }),
       signal: state.abort.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
@@ -822,6 +864,10 @@ async function boot() {
     h("span", { class: "tag" }, f.label),
     h("span", {}, f.desc, h("br"), h("span", { class: "tools" }, (byFam[fam] || []).join(", "))))));
 
+  const webBox = $("#web-search");
+  const savedWeb = store.get("rag.web");
+  webBox.checked = savedWeb == null ? info.web_search : savedWeb === "1";
+  webBox.addEventListener("change", () => store.set("rag.web", webBox.checked ? "1" : "0"));
   $("#effort").replaceChildren(...info.efforts.map((e) => h("option", { value: e, selected: e === info.effort }, e)));
   $("#examples").replaceChildren(...EXAMPLES.map(([q, tag]) => h("button", { class: "example", type: "button", onclick: () => { input.value = q; autosize(); $("#composer").requestSubmit(); } }, q, h("small", {}, tag))));
 

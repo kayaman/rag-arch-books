@@ -111,3 +111,28 @@ class BM25Index:
             "matching_chunks": int(mask.sum()),
         }
         return hits, stats
+
+
+def bm25_rank(texts: list[str], query: str, k1: float = 1.4, b: float = 0.75) -> list[tuple[int, float]]:
+    """Rank a small ad-hoc list of texts (e.g. passages of one web page) against a query.
+
+    Same Okapi BM25 as BM25Index, computed directly. Returns (index, score), best first.
+    """
+    docs = [Counter(tokenize(t)) for t in texts]
+    if not docs:
+        return []
+    n = len(docs)
+    lens = [sum(d.values()) for d in docs]
+    avgdl = (sum(lens) / n) or 1.0
+    terms = list(dict.fromkeys(tokenize(query)))
+    df = {t: sum(1 for d in docs if t in d) for t in terms}
+    scores = []
+    for i, d in enumerate(docs):
+        s = 0.0
+        for t in terms:
+            tf = d.get(t, 0)
+            if tf:
+                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+                s += idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * lens[i] / avgdl))
+        scores.append((i, s))
+    return sorted(scores, key=lambda x: -x[1])
