@@ -1,0 +1,90 @@
+# Library RAG
+
+Agentic RAG over a folder of PDFs (here, 25 O'Reilly software-architecture books), with a chat UI that shows **every step**: Claude's reasoning, each tool call, what each search returned (scores, ranks, graph), exactly what the model read, tokens, cache hits and cost.
+
+The agent has four families of search and chooses among them per question:
+
+| Family | Tools | How it works | Good for |
+|---|---|---|---|
+| **Keyword** | `keyword_search` | BM25 written from scratch over an inverted index; `"quoted phrases"` filter | names, acronyms, exact terms |
+| **Vector** | `semantic_search` | Voyage embeddings, a numpy matrix, and cosine similarity (no vector DB) | paraphrase, concepts |
+| **Hybrid** | `hybrid_search` | BM25 and vector rankings fused with Reciprocal Rank Fusion | a safe default |
+| **Graph** | `explore_concept`, `find_connection` | concept graph built from the books' back-of-book indexes | "which books cover X", "how does X relate to Y" |
+| **Structure** | `list_dir`, `read_file`, `grep` | the library rendered as a markdown folder tree | reading around a hit, chapter/outline questions |
+
+## Quick start
+
+```bash
+cp .env.example .env            # set ANTHROPIC_API_KEY and VOYAGE_API_KEY
+uv sync
+uv run rag ingest               # PDFs in data/pdfs -> library, chunks, graph, vectors
+uv run rag serve                # http://127.0.0.1:8000
+uv run rag ask "What is a saga?"   # the same agent in the terminal, every step printed
+uv run pytest                   # unit tests for the from-scratch pieces
+```
+
+`uv run rag ingest --no-embed` runs every local step in about 5 seconds and makes no API calls. Keyword, graph and structure search then work; vector search turns on once embeddings exist.
+
+**Voyage rate limits:** a Voyage account without a payment method is limited to 3 requests/min and 10K tokens/min, so embedding the ~4M-token corpus would take hours. After you add a payment method the limits lift within minutes, and the 200M free tokens still apply, so this corpus costs nothing. Embedding is resumable: progress is cached per chunk in `data/index/embedding_cache/`, and re-running `ingest` picks up where it stopped.
+
+## How it fits together
+
+```
+PDFs ──► extract.py ──► Book (paragraphs, outline→chapters/sections, page offset)
+           │
+           ├─► library.py ─► data/library/<book>/<part>/<NN-chapter>.md   ← structure tools
+           ├─► chunking.py ─► data/index/chunks.jsonl                      ← BM25 (built at startup)
+           │                    └─► embed.py ─► embeddings.npy             ← vector search
+           └─► index_terms.py ─► graph_build.py ─► graph.json              ← graph tools
+
+question ─► Agent loop (agent/loop.py) ⇄ Claude (streaming, adaptive thinking, tool use)
+                │  hooks at every step
+                ▼
+        CallbackManager ─► StreamingCallback (SSE → browser) · ConsoleCallback (terminal)
+                           TraceRecorder (data/traces/*.jsonl) · UsageTracker ($, cache)
+                           CitationCollector (sources list) · ResultLimitGuard (interceptor)
+```
+
+### Ingestion details
+
+- **Extraction** (`ingest/extract.py`): PyMuPDF text blocks become paragraphs. Line-break hyphens are rejoined, and running headers and footers are removed when they repeat at page edges. The PDF outline gives parts, chapters and sections, and each paragraph is assigned to the section whose heading precedes it on the page. Broken chapter bookmarks (Head First has several) are repaired using the running heads. The printed→PDF page offset is detected so back-of-book index entries can be mapped onto PDF pages.
+- **Chunking** (`ingest/chunking.py`): paragraphs are the atoms. Chunks target ~320 words, never cross a chapter, break at section boundaries, and carry ~60 words of sentence-aligned overlap. Each embedded chunk gets a contextual header (`Book > Chapter > Section`) prepended.
+- **Graph** (`ingest/index_terms.py`, `graph_build.py`): each book's index is parsed using line indentation (term > sub-term, page lists, see/see also). Terms are merged across books, and acronyms become aliases. Edges come from three sources: **sub-topic** (the index hierarchy), **see-also** (the indexer's cross-references), and **co-occurrence** (two concepts indexed to the same sections, scored `shared / sqrt(n_a·n_b)`). This yields about 6.2k concepts and 30k edges with no LLM extraction pass.
+
+### The callback pattern
+
+`agent/loop.py` contains only control flow. It calls hooks (`on_llm_start`, `on_thinking_delta`, `on_tool_call`, `on_tool_result`, `on_run_end`, …) on every registered callback. Each feature is a separate callback:
+
+- **Observe:** `StreamingCallback` pushes each event to the browser, `ConsoleCallback` prints to the terminal, `TraceRecorder` writes a JSONL file per run.
+- **Extend:** `UsageTracker` and `CitationCollector` attach results to `RunResult.extras`. The UI shows them, but the loop never knew they existed.
+- **Intercept:** `before_tool` can rewrite or veto a call. `ResultLimitGuard` clamps `k` and `num_lines`.
+
+To add a feature such as a budget cap, a tool-call allowlist or a metrics exporter, write a callback and add it in `agent/runner.py::default_callbacks`.
+
+### Claude API usage
+
+- Model `claude-sonnet-5-5` (set `RAG_CLAUDE_MODEL=claude-opus-5-5` for the hardest questions) with adaptive thinking (`display: "summarized"`, which the UI shows as reasoning) and `effort` selectable in the UI (default `medium`).
+- Streaming, with `eager_input_streaming` on every tool. Inputs are validated against each tool's schema before running (`tools.validate_input`).
+- Server-side refusal fallback is on (`fallbacks: "default"`). If one happens, the UI shows a "Fallback" step.
+- Automatic prompt caching: the system prompt and tools are byte-stable, so every call after the first reads them from cache (visible as "cached N" per call).
+- Parallel tool calls run concurrently, and all results return in a single message.
+- After `RAG_MAX_ITERATIONS` LLM calls, a mid-conversation system message tells Claude to answer with what it has (`tool_choice: none`).
+
+A typical question costs about $0.10–0.30 at medium effort.
+
+## Layout
+
+```
+src/rag/
+  config.py            settings (env / .env)
+  text.py              cleaning, tokenizer, slugs
+  ingest/              extract · library · chunking · index_terms · graph_build · embed · pipeline
+  search/              corpus · keyword (BM25) · vector · hybrid (RRF) · graph · structure
+  agent/               tools · callbacks · loop · prompts · runner
+  server.py            FastAPI: /api/chat (SSE), /api/info, /api/conversations, /pdf/<slug>
+  web/                 index.html · styles.css · app.js (no build step; marked + DOMPurify vendored)
+data/                  pdfs/ · library/ · index/ · traces/   (gitignored)
+tests/test_core.py
+```
+
+Citations like `[Building Microservices, p. 212]` in answers become links that open the PDF at that page. Clicking a node in a graph result fills in a follow-up question about it. Conversations are kept in server memory, so they're lost on restart.

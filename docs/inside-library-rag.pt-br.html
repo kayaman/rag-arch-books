@@ -1,0 +1,1307 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Por dentro do Library RAG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky contents rail on the left, one reading column on the right whose figures run the full column width. */
+:root {
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --surface-2: #edf0ed;
+  --fg: #18211d;
+  --fg-2: #4b5852;
+  --fg-3: #75817b;
+  --line: #dce2de;
+  --line-2: #b6c0ba;
+  --accent: #2f5d50;
+  --accent-soft: #dcebe5;
+  --kw: #a86300;   --kw-soft: #fbefd9;
+  --vec: #6b4fbb;  --vec-soft: #eee9fb;
+  --hyb: #0f7a84;  --hyb-soft: #dbf1f2;
+  --gr: #3d7a2a;   --gr-soft: #e4f1dd;
+  --st: #2f61b0;   --st-soft: #e1eaf8;
+  --bad: #b4372f;  --bad-soft: #fbe7e4;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121614; --surface: #1a1f1d; --surface-2: #232a27; --fg: #e8ece9; --fg-2: #b1bbb5; --fg-3: #85928b;
+    --line: #2d3532; --line-2: #4a5550; --accent: #7cc4ad; --accent-soft: #1d3530;
+    --kw: #e9a84a; --kw-soft: #3a2c16; --vec: #b5a1f0; --vec-soft: #2c2540; --hyb: #6dcbd3; --hyb-soft: #163337;
+    --gr: #94cf7f; --gr-soft: #203220; --st: #8db3ef; --st-soft: #1c2a40; --bad: #f08a80; --bad-soft: #3a2220;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121614; --surface: #1a1f1d; --surface-2: #232a27; --fg: #e8ece9; --fg-2: #b1bbb5; --fg-3: #85928b;
+  --line: #2d3532; --line-2: #4a5550; --accent: #7cc4ad; --accent-soft: #1d3530;
+  --kw: #e9a84a; --kw-soft: #3a2c16; --vec: #b5a1f0; --vec-soft: #2c2540; --hyb: #6dcbd3; --hyb-soft: #163337;
+  --gr: #94cf7f; --gr-soft: #203220; --st: #8db3ef; --st-soft: #1c2a40; --bad: #f08a80; --bad-soft: #3a2220;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 16.5px; line-height: 1.65; }
+a { color: var(--accent); text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.shell {
+  max-width: 1240px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 96px;
+  display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px;
+}
+@media (max-width: 960px) { .shell { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 72px; } }
+
+/* contents rail */
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; font-size: 14px; }
+.toc summary { list-style: none; font-family: var(--display); font-weight: 600; font-size: 15px; cursor: default; padding-bottom: 8px; color: var(--fg); }
+.toc summary::-webkit-details-marker { display: none; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); }
+.toc a { display: block; padding: 3px 0 3px 14px; margin-left: -1px; border-left: 2px solid transparent; color: var(--fg-2); text-decoration: none; line-height: 1.4; }
+.toc a:hover { color: var(--fg); border-left-color: var(--line-2); }
+.toc .grp { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; color: var(--fg-3); padding: 12px 0 4px 14px; }
+@media (max-width: 960px) {
+  .toc { position: static; max-height: none; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 12px 16px; }
+  .toc summary { cursor: pointer; padding-bottom: 0; }
+  .toc summary::after { content: " ▾"; color: var(--fg-3); }
+  .toc[open] summary { padding-bottom: 8px; }
+}
+
+/* reading column */
+main { min-width: 0; }
+.prose > * { max-width: 72ch; }
+.prose > figure, .prose > .wide, .prose > .tbl, .prose > pre { max-width: none; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.15; text-wrap: balance; color: var(--fg); }
+h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 700; letter-spacing: -.02em; margin: 6px 0 16px; }
+h2 { font-size: clamp(24px, 3vw, 31px); font-weight: 700; letter-spacing: -.01em; margin: 80px 0 14px; padding-top: 18px; border-top: 1px solid var(--line); scroll-margin-top: 20px; }
+h3 { font-size: 19.5px; font-weight: 600; margin: 40px 0 8px; scroll-margin-top: 20px; }
+p { margin: 0 0 16px; }
+ul, ol { margin: 0 0 16px; padding-left: 22px; }
+li { margin: 4px 0; }
+li::marker { color: var(--fg-3); }
+strong { font-weight: 600; }
+code { font-family: var(--mono); font-size: .86em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.lede { font-size: 19px; color: var(--fg-2); max-width: 64ch; }
+.muted { color: var(--fg-2); }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 28px 0 8px; max-width: none !important; }
+.stats div { background: var(--surface); padding: 14px 16px; }
+.stats b { display: block; font-family: var(--display); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stats span { font-size: 13px; color: var(--fg-2); }
+
+/* figures */
+figure.fig { margin: 28px 0 32px; }
+.fig-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+figcaption { font-size: 14px; color: var(--fg-2); margin-top: 10px; max-width: 80ch; line-height: 1.5; }
+figcaption b { color: var(--fg); font-weight: 600; }
+svg.dia { display: block; width: 100%; height: auto; min-width: 760px; color: var(--fg-2); }
+.dia text { font-family: var(--sans); font-size: 12px; fill: var(--fg); }
+.dia .lbl { font-size: 11px; fill: var(--fg-2); }
+.dia .ttl { font-size: 12.5px; font-weight: 600; }
+.dia .mono { font-family: var(--mono); font-size: 11px; }
+.dia .mono12 { font-family: var(--mono); font-size: 12px; }
+.dia .cap { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; fill: var(--fg-3); }
+.dia .bx { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.2; }
+.dia .bx2 { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+.dia .grp { fill: none; stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 5 4; }
+.dia .ac { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.3; }
+.dia .acf { fill: var(--accent); }
+.dia .kw { fill: var(--kw-soft); stroke: var(--kw); stroke-width: 1.3; }
+.dia .vec { fill: var(--vec-soft); stroke: var(--vec); stroke-width: 1.3; }
+.dia .hyb { fill: var(--hyb-soft); stroke: var(--hyb); stroke-width: 1.3; }
+.dia .gr { fill: var(--gr-soft); stroke: var(--gr); stroke-width: 1.3; }
+.dia .st { fill: var(--st-soft); stroke: var(--st); stroke-width: 1.3; }
+.dia .bad { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.dia .ar { stroke: var(--fg-2); stroke-width: 1.4; fill: none; }
+.dia .ard { stroke: var(--fg-2); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+.dia .ah { fill: var(--fg-2); }
+.dia .life { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 4; }
+.dia .e-st { stroke: var(--st); stroke-width: 1.8; fill: none; }
+.dia .e-vec { stroke: var(--vec); stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; }
+.dia .e-gr { stroke: var(--gr); stroke-width: 1.8; fill: none; }
+.dia .t-kw { fill: var(--kw); } .dia .t-vec { fill: var(--vec); } .dia .t-gr { fill: var(--gr); } .dia .t-st { fill: var(--st); } .dia .t-ac { fill: var(--accent); } .dia .t-bad { fill: var(--bad); }
+.dia .strike { stroke: var(--bad); stroke-width: 1.4; }
+.dia .ink { fill: var(--fg-2); }
+.dia .bar-ink { fill: var(--line-2); }
+
+/* tables, code, callouts */
+.tbl { overflow-x: auto; margin: 20px 0 28px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.5; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); background: var(--surface-2); }
+td code { overflow-wrap: anywhere; }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+pre { font-family: var(--mono); font-size: 13px; line-height: 1.6; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; overflow-x: auto; margin: 16px 0 24px; color: var(--fg); }
+pre .c { color: var(--fg-3); }
+pre .k { color: var(--accent); }
+.formula { font-family: var(--mono); font-size: 14px; background: var(--surface-2); border-radius: 8px; padding: 14px 16px; margin: 12px 0 20px; overflow-x: auto; white-space: pre; max-width: none !important; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; white-space: nowrap; vertical-align: 1px; }
+.tag.kw { color: var(--kw); background: var(--kw-soft); } .tag.vec { color: var(--vec); background: var(--vec-soft); }
+.tag.hyb { color: var(--hyb); background: var(--hyb-soft); } .tag.gr { color: var(--gr); background: var(--gr-soft); }
+.tag.st { color: var(--st); background: var(--st-soft); }
+.note { border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 20px 0 24px; font-size: 15.5px; }
+.note b { font-weight: 600; }
+.steps-list { counter-reset: s; list-style: none; padding: 0; }
+.steps-list > li { counter-increment: s; position: relative; padding: 0 0 18px 44px; margin: 0; }
+.steps-list > li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.steps-list > li > b:first-child { display: block; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 16px 0 24px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.card h4 { font-family: var(--display); font-size: 16.5px; margin: 0 0 6px; font-weight: 600; }
+.card p, .card ul { font-size: 15px; margin-bottom: 0; }
+.footer { margin-top: 72px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--fg-3); }
+</style>
+
+<style>body{margin:0}</style>
+</head>
+<body>
+<div class="shell">
+  <nav aria-label="Sumário">
+    <details class="toc" id="toc" open>
+      <summary>Sumário</summary>
+      <ol>
+        <li class="grp">Conceitos</li>
+        <li><a href="#overview">O projeto em uma imagem</a></li>
+        <li><a href="#why-rag">Por que RAG</a></li>
+        <li><a href="#how-rag-works">Como o RAG funciona</a></li>
+        <li><a href="#agentic">RAG clássico vs agêntico</a></li>
+        <li class="grp">Arquitetura</li>
+        <li><a href="#architecture">Arquitetura da solução</a></li>
+        <li><a href="#ingestion">Pipeline de ingestão</a></li>
+        <li><a href="#extraction">Extração</a></li>
+        <li><a href="#chunking">Divisão em trechos</a></li>
+        <li><a href="#graph-build">Montagem do grafo</a></li>
+        <li><a href="#embedding">Embeddings</a></li>
+        <li class="grp">Busca</li>
+        <li><a href="#search">Quatro formas de buscar</a></li>
+        <li><a href="#bm25">Palavra-chave: BM25</a></li>
+        <li><a href="#vector">Vetorial: cosseno</a></li>
+        <li><a href="#hybrid">Híbrida: RRF</a></li>
+        <li><a href="#graph-search">Busca no grafo</a></li>
+        <li><a href="#structure">Busca por estrutura</a></li>
+        <li class="grp">Execução</li>
+        <li><a href="#agent-loop">O loop do agente</a></li>
+        <li><a href="#trace">Uma pergunta, passo a passo</a></li>
+        <li><a href="#callbacks">O padrão de callbacks</a></li>
+        <li><a href="#streaming">Streaming para a interface</a></li>
+        <li><a href="#claude-api">Escolhas na API do Claude</a></li>
+        <li><a href="#safety">Segurança e robustez</a></li>
+        <li class="grp">Projeto</li>
+        <li><a href="#build-log">Como foi construído</a></li>
+        <li><a href="#decisions">Decisões de projeto</a></li>
+        <li><a href="#code-map">Mapa do código</a></li>
+        <li><a href="#run">Como rodar</a></li>
+        <li><a href="#limits">Limites e próximos passos</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="prose">
+    <div class="eyebrow">Explicação do projeto</div>
+    <h1>Por dentro do Library RAG</h1>
+    <p class="lede">Um assistente de pesquisa com IA sobre 25 livros de arquitetura de software. Você faz uma pergunta numa janela de chat; o Claude pesquisa os livros com quatro métodos diferentes, lê os trechos que encontra e responde citando as páginas. O chat mostra cada passo que ele deu.</p>
+
+    <div class="stats" role="list">
+      <div role="listitem"><b>25</b><span>livros (PDF)</span></div>
+      <div role="listitem"><b>9.167</b><span>páginas</span></div>
+      <div role="listitem"><b>2,8 mi</b><span>palavras de texto</span></div>
+      <div role="listitem"><b>11.895</b><span>trechos pesquisáveis</span></div>
+      <div role="listitem"><b>6.214</b><span>conceitos no grafo</span></div>
+      <div role="listitem"><b>8</b><span>ferramentas do agente</span></div>
+    </div>
+
+    <!-- ================================================================ -->
+    <h2 id="overview">O projeto em uma imagem</h2>
+    <p>O sistema tem duas metades. A metade de <strong>construção</strong> roda uma vez: lê os PDFs e produz quatro índices em disco. A metade de <strong>pergunta</strong> roda toda vez que alguém pergunta algo: um servidor entrega a pergunta ao Claude, o Claude decide quais buscas fazer nesses índices, e cada passo é transmitido de volta ao navegador.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 330" role="img" aria-label="Visão geral: os PDFs são processados uma vez por um pipeline de ingestão, gerando quatro índices em disco. A cada pergunta, o navegador a envia ao loop do agente no servidor, que conversa com o Claude, pesquisa os índices e transmite cada passo de volta ao navegador.">
+          <defs><marker id="m-ov" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="cap" x="20" y="18">CONSTRUÍDO UMA VEZ · OFFLINE</text>
+          <text class="cap" x="20" y="232">A CADA PERGUNTA · ONLINE</text>
+          <line class="life" x1="20" y1="214" x2="980" y2="214"/>
+
+          <rect class="bx" x="20" y="40" width="130" height="60" rx="8"/>
+          <text class="ttl" x="85" y="66" text-anchor="middle">25 PDFs</text>
+          <text class="lbl" x="85" y="84" text-anchor="middle">9.167 páginas</text>
+
+          <rect class="ac" x="210" y="40" width="170" height="60" rx="8"/>
+          <text class="ttl" x="295" y="66" text-anchor="middle">Pipeline de ingestão</text>
+          <text class="mono" x="295" y="84" text-anchor="middle" fill="currentColor">uv run rag ingest</text>
+
+          <rect class="grp" x="440" y="26" width="540" height="92" rx="10"/>
+          <text class="lbl" x="452" y="43">Índice em disco (data/)</text>
+          <rect class="st" x="452" y="54" width="122" height="52" rx="7"/>
+          <text class="ttl" x="513" y="76" text-anchor="middle">Biblioteca</text>
+          <text class="lbl" x="513" y="93" text-anchor="middle">capítulos em .md</text>
+          <rect class="kw" x="584" y="54" width="122" height="52" rx="7"/>
+          <text class="ttl" x="645" y="76" text-anchor="middle">Trechos + BM25</text>
+          <text class="lbl" x="645" y="93" text-anchor="middle">11.895 trechos</text>
+          <rect class="vec" x="716" y="54" width="122" height="52" rx="7"/>
+          <text class="ttl" x="777" y="76" text-anchor="middle">Vetores</text>
+          <text class="lbl" x="777" y="93" text-anchor="middle">11.895 × 1.024</text>
+          <rect class="gr" x="848" y="54" width="122" height="52" rx="7"/>
+          <text class="ttl" x="909" y="76" text-anchor="middle">Grafo conceitual</text>
+          <text class="lbl" x="909" y="93" text-anchor="middle">6.214 conceitos</text>
+
+          <rect class="bx2" x="210" y="146" width="170" height="50" rx="8"/>
+          <text class="ttl" x="295" y="167" text-anchor="middle">Voyage AI</text>
+          <text class="lbl" x="295" y="184" text-anchor="middle">modelo de embedding</text>
+
+          <line class="ar" x1="150" y1="70" x2="205" y2="70" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="178" y="62" text-anchor="middle">lê</text>
+          <line class="ar" x1="380" y1="70" x2="435" y2="70" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="408" y="62" text-anchor="middle">grava</text>
+          <line class="ar" x1="295" y1="100" x2="295" y2="141" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="303" y="126">gera embeddings</text>
+
+          <rect class="bx" x="20" y="244" width="130" height="60" rx="8"/>
+          <text class="ttl" x="85" y="270" text-anchor="middle">Navegador</text>
+          <text class="lbl" x="85" y="288" text-anchor="middle">interface de chat</text>
+          <rect class="ac" x="440" y="244" width="250" height="60" rx="8"/>
+          <text class="ttl" x="565" y="270" text-anchor="middle">Servidor + loop do agente</text>
+          <text class="lbl" x="565" y="288" text-anchor="middle">FastAPI · 8 ferramentas · callbacks</text>
+          <rect class="bx" x="820" y="244" width="160" height="60" rx="8"/>
+          <text class="ttl" x="900" y="270" text-anchor="middle">Claude Opus 5.5</text>
+          <text class="lbl" x="900" y="288" text-anchor="middle">planeja, lê, responde</text>
+
+          <line class="ar" x1="150" y1="262" x2="435" y2="262" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="292" y="255" text-anchor="middle">pergunta</text>
+          <line class="ar" x1="440" y1="288" x2="155" y2="288" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="292" y="304" text-anchor="middle">cada passo, em streaming (SSE)</text>
+          <line class="ar" x1="690" y1="262" x2="815" y2="262" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="752" y="255" text-anchor="middle">mensagens</text>
+          <line class="ar" x1="820" y1="288" x2="695" y2="288" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="752" y="304" text-anchor="middle">chamadas, resposta</text>
+          <line class="ar" x1="600" y1="244" x2="600" y2="123" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="608" y="178">busca</text>
+          <line class="ar" x1="470" y1="244" x2="384" y2="200" marker-end="url(#m-ov)"/>
+          <text class="lbl" x="456" y="236">embedding da consulta</text>
+        </svg>
+      </div>
+      <figcaption><b>Duas metades, um conjunto de índices.</b> A metade de construção grava quatro índices uma única vez. Na hora da pergunta, o loop do agente os lê enquanto o Claude decide o que buscar. O Voyage é usado duas vezes: para gerar o embedding de cada trecho na construção, e o de cada consulta de busca.</figcaption>
+    </figure>
+
+    <!-- ================================================================ -->
+    <h2 id="why-rag">Por que RAG</h2>
+    <p>Um modelo de linguagem só sabe o que estava nos seus dados de treino. Ele não leu os seus PDFs, não consegue dizer de que página veio uma afirmação, e quando não sabe pode produzir uma resposta confiante mesmo assim.</p>
+    <p>A saída óbvia seria colar os livros no prompt, mas isso não escala. Estes 25 livros têm cerca de 2,8 milhões de palavras, aproximadamente 4 milhões de tokens: várias vezes a maior janela de contexto. Mesmo quando um acervo cabe, enviá-lo inteiro a cada pergunta seria lento e caro.</p>
+    <p><strong>Geração aumentada por recuperação (RAG, do inglês <em>retrieval-augmented generation</em>)</strong> significa buscar primeiro e depois pedir ao modelo que responda só com base no que a busca encontrou. O modelo recebe algumas páginas relevantes em vez da biblioteca inteira, e como cada trecho carrega sua origem, a resposta pode citar as páginas.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 240" role="img" aria-label="Comparação: um modelo sozinho responde de memória, sem fonte. Com recuperação, a pergunta passa primeiro por uma busca na biblioteca, e o modelo responde a partir dos trechos encontrados, com citações.">
+          <defs><marker id="m-why" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="ttl" x="20" y="22">Só o modelo</text>
+          <rect class="bx" x="20" y="56" width="110" height="46" rx="8"/><text x="75" y="84" text-anchor="middle">Pergunta</text>
+          <rect class="bx" x="180" y="56" width="110" height="46" rx="8"/><text x="235" y="84" text-anchor="middle">LLM</text>
+          <rect class="bx" x="340" y="56" width="120" height="46" rx="8"/><text x="400" y="84" text-anchor="middle">Resposta</text>
+          <line class="ar" x1="130" y1="79" x2="175" y2="79" marker-end="url(#m-why)"/>
+          <line class="ar" x1="290" y1="79" x2="335" y2="79" marker-end="url(#m-why)"/>
+          <text class="lbl" x="20" y="148">Responde com o que memorizou no treino.</text>
+          <text class="lbl" x="20" y="166">Sem página para conferir, nada dos seus PDFs.</text>
+          <text class="lbl" x="20" y="184">Pode soar confiante e ainda assim errar.</text>
+
+          <line class="life" x1="500" y1="14" x2="500" y2="226"/>
+
+          <text class="ttl" x="530" y="22">Com recuperação (RAG)</text>
+          <rect class="bx" x="530" y="56" width="100" height="46" rx="8"/><text x="580" y="84" text-anchor="middle">Pergunta</text>
+          <rect class="ac" x="680" y="56" width="120" height="46" rx="8"/><text class="ttl" x="740" y="84" text-anchor="middle">Busca nos livros</text>
+          <rect class="bx" x="850" y="56" width="130" height="46" rx="8"/><text x="915" y="84" text-anchor="middle">LLM + trechos</text>
+          <rect class="bx2" x="680" y="162" width="120" height="46" rx="8"/><text x="740" y="190" text-anchor="middle">25 livros</text>
+          <rect class="bx" x="850" y="162" width="130" height="46" rx="8"/><text x="915" y="183" text-anchor="middle">Resposta</text><text class="lbl" x="915" y="199" text-anchor="middle">citando páginas</text>
+          <line class="ar" x1="630" y1="79" x2="675" y2="79" marker-end="url(#m-why)"/>
+          <line class="ar" x1="728" y1="102" x2="728" y2="157" marker-end="url(#m-why)"/>
+          <line class="ar" x1="752" y1="162" x2="752" y2="107" marker-end="url(#m-why)"/>
+          <text class="lbl" x="722" y="134" text-anchor="end">consulta</text>
+          <text class="lbl" x="758" y="134">trechos</text>
+          <line class="ar" x1="800" y1="79" x2="845" y2="79" marker-end="url(#m-why)"/>
+          <line class="ar" x1="915" y1="102" x2="915" y2="157" marker-end="url(#m-why)"/>
+          <text class="lbl" x="922" y="134">fundamentada</text>
+        </svg>
+      </div>
+      <figcaption><b>A diferença é um passo.</b> O RAG coloca uma busca entre a pergunta e o modelo, então o modelo lê trechos reais, com suas fontes, antes de escrever.</figcaption>
+    </figure>
+
+    <!-- ================================================================ -->
+    <h2 id="how-rag-works">Como o RAG funciona</h2>
+    <p>Todo sistema de RAG tem as mesmas duas fases, mesmo quando os detalhes mudam.</p>
+    <ul>
+      <li><strong>Indexação</strong> (uma vez, com antecedência): carregar os documentos, dividi-los em pedaços chamados <em>trechos</em> (<em>chunks</em>), transformar cada trecho num vetor de números chamado <em>embedding</em> e guardar esses vetores.</li>
+      <li><strong>Consulta</strong> (a cada pergunta): gerar o embedding da pergunta do mesmo jeito, achar os trechos cujos vetores estão mais próximos, colar esses trechos no prompt e deixar o modelo escrever a resposta.</li>
+    </ul>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 240" role="img" aria-label="O pipeline clássico de RAG. Indexação: carregar, dividir, gerar embeddings, guardar. Consulta: gerar o embedding da pergunta, achar os trechos mais próximos, colocá-los no prompt, gerar a resposta.">
+          <defs><marker id="m-rag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="cap" x="20" y="22">INDEXAÇÃO · UMA VEZ</text>
+          <rect class="bx" x="20" y="36" width="160" height="48" rx="8"/><text x="100" y="65" text-anchor="middle">Carregar documentos</text>
+          <rect class="bx" x="230" y="36" width="160" height="48" rx="8"/><text x="310" y="65" text-anchor="middle">Dividir em trechos</text>
+          <rect class="bx" x="440" y="36" width="160" height="48" rx="8"/><text x="520" y="65" text-anchor="middle">Gerar embeddings</text>
+          <rect class="vec" x="650" y="36" width="160" height="48" rx="8"/><text class="ttl" x="730" y="65" text-anchor="middle">Guardar vetores</text>
+          <line class="ar" x1="180" y1="60" x2="225" y2="60" marker-end="url(#m-rag)"/><text class="lbl" x="203" y="52" text-anchor="middle">texto</text>
+          <line class="ar" x1="390" y1="60" x2="435" y2="60" marker-end="url(#m-rag)"/><text class="lbl" x="413" y="52" text-anchor="middle">trechos</text>
+          <line class="ar" x1="600" y1="60" x2="645" y2="60" marker-end="url(#m-rag)"/><text class="lbl" x="623" y="52" text-anchor="middle">vetores</text>
+
+          <text class="cap" x="20" y="152">CONSULTA · A CADA PERGUNTA</text>
+          <rect class="bx" x="20" y="166" width="120" height="48" rx="8"/><text x="80" y="195" text-anchor="middle">Pergunta</text>
+          <rect class="bx" x="185" y="166" width="150" height="48" rx="8"/><text x="260" y="195" text-anchor="middle">Embedding da pergunta</text>
+          <rect class="ac" x="380" y="166" width="170" height="48" rx="8"/><text class="ttl" x="465" y="195" text-anchor="middle">Achar trechos próximos</text>
+          <rect class="bx" x="595" y="166" width="150" height="48" rx="8"/><text x="670" y="195" text-anchor="middle">Pôr no prompt</text>
+          <rect class="bx" x="790" y="166" width="190" height="48" rx="8"/><text x="885" y="195" text-anchor="middle">LLM escreve a resposta</text>
+          <line class="ar" x1="140" y1="190" x2="180" y2="190" marker-end="url(#m-rag)"/>
+          <line class="ar" x1="335" y1="190" x2="375" y2="190" marker-end="url(#m-rag)"/>
+          <line class="ar" x1="550" y1="190" x2="590" y2="190" marker-end="url(#m-rag)"/><text class="lbl" x="570" y="182" text-anchor="middle">top k</text>
+          <line class="ar" x1="745" y1="190" x2="785" y2="190" marker-end="url(#m-rag)"/>
+          <path class="ar" d="M730,84 V125 H465 V161" marker-end="url(#m-rag)"/>
+          <text class="lbl" x="598" y="119" text-anchor="middle">compara por similaridade</text>
+        </svg>
+      </div>
+      <figcaption><b>O pipeline de livro-texto.</b> Os vetores guardados ligam as duas fases. Este projeto mantém as duas fases, mas muda a metade da consulta: o Claude escolhe entre vários métodos de busca e pode buscar mais de uma vez, como explica a próxima seção.</figcaption>
+    </figure>
+
+    <h3>Embeddings, em um parágrafo</h3>
+    <p>Um modelo de embedding transforma um texto numa lista de números (aqui, 1.024 deles), escolhidos de modo que textos com significado parecido gerem listas parecidas. "Como eu quebro um monólito?" e um parágrafo sobre o padrão strangler fig ficam próximos, mesmo quase sem palavras em comum. A proximidade é medida pela <em>similaridade de cosseno</em>, o cosseno do ângulo entre dois vetores: 1 significa mesma direção, e valores perto de 0 significam sem relação.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="agentic">RAG clássico vs agêntico</h2>
+    <p>O pipeline de livro-texto faz exatamente uma busca por pergunta, escolhida de antemão, e o modelo tem de responder com o que vier. Isso falha em perguntas como estas:</p>
+    <ul>
+      <li>"Quais livros tratam de bounded contexts?" A pergunta é sobre cobertura entre livros, e nenhum trecho isolado responde a isso.</li>
+      <li>"Resuma o capítulo 3 do Learning DDD." A pergunta é sobre a estrutura do livro, que a busca por similaridade não enxerga.</li>
+      <li>"Como a Lei de Conway se relaciona com microsserviços?" A resposta exige ligar dois temas que talvez nunca apareçam no mesmo trecho.</li>
+    </ul>
+    <p>O <strong>RAG agêntico</strong> entrega a busca ao modelo. O Claude recebe um conjunto de ferramentas, decide quais chamar e com quais argumentos, lê os resultados e repete até ter o suficiente para responder. Cada busca pode aproveitar o que as anteriores encontraram.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 284" role="img" aria-label="O RAG clássico faz uma única recuperação fixa e depois gera. O RAG agêntico coloca o Claude num loop: ele escolhe uma ferramenta e argumentos, lê os resultados e repete até ter evidência suficiente, e então responde.">
+          <defs><marker id="m-ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="ttl" x="20" y="22">RAG clássico: uma busca fixa</text>
+          <rect class="bx" x="20" y="70" width="90" height="44" rx="8"/><text x="65" y="96" text-anchor="middle">Pergunta</text>
+          <rect class="ac" x="135" y="70" width="100" height="44" rx="8"/><text x="185" y="96" text-anchor="middle">Recuperar</text>
+          <rect class="bx" x="260" y="70" width="100" height="44" rx="8"/><text x="310" y="96" text-anchor="middle">Gerar</text>
+          <rect class="bx" x="385" y="70" width="80" height="44" rx="8"/><text x="425" y="96" text-anchor="middle">Resposta</text>
+          <line class="ar" x1="110" y1="92" x2="131" y2="92" marker-end="url(#m-ag)"/>
+          <line class="ar" x1="235" y1="92" x2="256" y2="92" marker-end="url(#m-ag)"/>
+          <line class="ar" x1="360" y1="92" x2="381" y2="92" marker-end="url(#m-ag)"/>
+          <text class="lbl" x="20" y="160">O mesmo tipo de busca para toda pergunta.</text>
+          <text class="lbl" x="20" y="178">Se ela erra, a resposta erra.</text>
+
+          <line class="life" x1="500" y1="14" x2="500" y2="270"/>
+
+          <text class="ttl" x="530" y="22">RAG agêntico: o modelo conduz</text>
+          <rect class="bx" x="530" y="70" width="90" height="44" rx="8"/><text x="575" y="96" text-anchor="middle">Pergunta</text>
+          <rect class="ac" x="660" y="70" width="120" height="44" rx="8"/><text class="ttl" x="720" y="96" text-anchor="middle">Claude</text>
+          <rect class="bx" x="880" y="70" width="100" height="44" rx="8"/><text x="930" y="96" text-anchor="middle">Resposta</text>
+          <rect class="bx2" x="660" y="186" width="120" height="44" rx="8"/><text x="720" y="212" text-anchor="middle">Roda ferramenta</text>
+          <line class="ar" x1="620" y1="92" x2="655" y2="92" marker-end="url(#m-ag)"/>
+          <line class="ar" x1="780" y1="92" x2="875" y2="92" marker-end="url(#m-ag)"/>
+          <text class="lbl" x="828" y="84" text-anchor="middle">o suficiente</text>
+          <line class="ar" x1="700" y1="114" x2="700" y2="181" marker-end="url(#m-ag)"/>
+          <line class="ar" x1="740" y1="186" x2="740" y2="119" marker-end="url(#m-ag)"/>
+          <text class="lbl" x="694" y="154" text-anchor="end">ferramenta + args</text>
+          <text class="lbl" x="746" y="154">resultados</text>
+          <text class="lbl t-kw" x="800" y="200">palavra-chave · vetorial</text>
+          <text class="lbl t-gr" x="800" y="216">híbrida · grafo · arquivos</text>
+          <text class="lbl" x="530" y="256">Repete quanto precisar, até 16 chamadas ao modelo.</text>
+        </svg>
+      </div>
+      <figcaption><b>O loop é a diferença.</b> No RAG agêntico o modelo escolhe o que buscar e como. Ele pode fazer várias buscas ao mesmo tempo, aprofundar o que encontrou e parar quando já tem o suficiente.</figcaption>
+    </figure>
+
+    <!-- ================================================================ -->
+    <h2 id="architecture">Arquitetura da solução</h2>
+    <p>A aplicação roda como um único processo Python com uma interface no navegador. As camadas, de cima para baixo:</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 540" role="img" aria-label="Arquitetura em camadas: o navegador fala com um servidor FastAPI. O servidor roda o loop do agente, que recebe os turnos da API do Claude em streaming, dispara callbacks e chama ferramentas pelo Toolkit. O Toolkit despacha para quatro módulos de busca, cada um apoiado num arquivo em data/. O índice vetorial chama a API do Voyage para gerar o embedding das consultas. Os callbacks enviam eventos de volta ao servidor, que os transmite ao navegador.">
+          <defs><marker id="m-arch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="cap" x="20" y="54">CLIENTE</text>
+          <text class="cap" x="20" y="144">API</text>
+          <text class="cap" x="20" y="234">AGENTE</text>
+          <text class="cap" x="20" y="324">PLUG-INS</text>
+          <text class="cap" x="20" y="414">BUSCA</text>
+          <text class="cap" x="20" y="500">DADOS</text>
+
+          <rect class="bx" x="170" y="20" width="560" height="60" rx="8"/>
+          <text class="ttl" x="450" y="45" text-anchor="middle">Interface de chat · web/app.js</text>
+          <text class="lbl" x="450" y="63" text-anchor="middle">mostra raciocínio, cards de ferramentas, resultados, resposta, citações</text>
+
+          <rect class="bx" x="170" y="110" width="560" height="60" rx="8"/>
+          <text class="ttl" x="450" y="135" text-anchor="middle">server.py (FastAPI)</text>
+          <text class="mono" x="450" y="153" text-anchor="middle" fill="currentColor">POST /api/chat (SSE) · /api/info · /api/conversations · /pdf/&lt;livro&gt;</text>
+
+          <rect class="ac" x="170" y="200" width="370" height="60" rx="8"/>
+          <text class="ttl" x="355" y="225" text-anchor="middle">Loop do agente · loop.py</text>
+          <text class="lbl" x="355" y="243" text-anchor="middle">turno em streaming, roda ferramentas, repete</text>
+
+          <rect class="bx" x="800" y="200" width="180" height="60" rx="8"/>
+          <text class="ttl" x="890" y="225" text-anchor="middle">API do Claude</text>
+          <text class="lbl" x="890" y="243" text-anchor="middle">claude-opus-5-5 · streaming</text>
+
+          <rect class="bx" x="170" y="290" width="170" height="60" rx="8"/>
+          <text class="ttl" x="255" y="315" text-anchor="middle">Callbacks</text>
+          <text class="lbl" x="255" y="333" text-anchor="middle">callbacks.py · 6 plug-ins</text>
+          <rect class="bx" x="370" y="290" width="170" height="60" rx="8"/>
+          <text class="ttl" x="455" y="315" text-anchor="middle">Toolkit</text>
+          <text class="lbl" x="455" y="333" text-anchor="middle">tools.py · 8 ferramentas</text>
+
+          <rect class="kw" x="170" y="380" width="128" height="60" rx="8"/>
+          <text class="ttl" x="234" y="405" text-anchor="middle">BM25Index</text>
+          <text class="mono" x="234" y="423" text-anchor="middle" fill="currentColor">keyword.py</text>
+          <rect class="gr" x="314" y="380" width="128" height="60" rx="8"/>
+          <text class="ttl" x="378" y="405" text-anchor="middle">ConceptGraph</text>
+          <text class="mono" x="378" y="423" text-anchor="middle" fill="currentColor">graph.py</text>
+          <rect class="st" x="458" y="380" width="128" height="60" rx="8"/>
+          <text class="ttl" x="522" y="405" text-anchor="middle">LibraryFS</text>
+          <text class="mono" x="522" y="423" text-anchor="middle" fill="currentColor">structure.py</text>
+          <rect class="vec" x="602" y="380" width="128" height="60" rx="8"/>
+          <text class="ttl" x="666" y="405" text-anchor="middle">VectorIndex</text>
+          <text class="mono" x="666" y="423" text-anchor="middle" fill="currentColor">vector.py</text>
+
+          <rect class="bx" x="800" y="380" width="180" height="60" rx="8"/>
+          <text class="ttl" x="890" y="405" text-anchor="middle">API do Voyage</text>
+          <text class="lbl" x="890" y="423" text-anchor="middle">voyage-4 · consultas</text>
+
+          <rect class="bx2" x="170" y="472" width="128" height="46" rx="8"/><text class="mono" x="234" y="499" text-anchor="middle" fill="currentColor">chunks.jsonl</text>
+          <rect class="bx2" x="314" y="472" width="128" height="46" rx="8"/><text class="mono" x="378" y="499" text-anchor="middle" fill="currentColor">graph.json</text>
+          <rect class="bx2" x="458" y="472" width="128" height="46" rx="8"/><text class="mono" x="522" y="499" text-anchor="middle" fill="currentColor">library/*.md</text>
+          <rect class="bx2" x="602" y="472" width="128" height="46" rx="8"/><text class="mono" x="666" y="499" text-anchor="middle" fill="currentColor">embeddings.npy</text>
+
+          <line class="ar" x1="430" y1="80" x2="430" y2="105" marker-end="url(#m-arch)"/>
+          <line class="ar" x1="470" y1="110" x2="470" y2="85" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="424" y="97" text-anchor="end">pergunta</text>
+          <text class="lbl" x="476" y="97">fluxo de eventos</text>
+          <line class="ar" x1="355" y1="170" x2="355" y2="195" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="361" y="188">run(question)</text>
+          <line class="ar" x1="540" y1="222" x2="795" y2="222" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="668" y="214" text-anchor="middle">histórico + 8 schemas</text>
+          <line class="ar" x1="800" y1="242" x2="545" y2="242" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="668" y="257" text-anchor="middle">raciocínio, texto, chamadas</text>
+          <line class="ar" x1="255" y1="260" x2="255" y2="285" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="261" y="278">hooks</text>
+          <line class="ar" x1="455" y1="260" x2="455" y2="285" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="461" y="278">chamadas</text>
+          <path class="ar" d="M170,320 H140 V150 H165" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="134" y="236" text-anchor="end">eventos</text>
+          <path class="ar" d="M455,350 V364 H234 V375" marker-end="url(#m-arch)"/>
+          <path class="ar" d="M455,364 H378 V375" marker-end="url(#m-arch)"/>
+          <path class="ar" d="M455,364 H522 V375" marker-end="url(#m-arch)"/>
+          <path class="ar" d="M455,364 H666 V375" marker-end="url(#m-arch)"/>
+          <line class="ard" x1="234" y1="472" x2="234" y2="445" marker-end="url(#m-arch)"/>
+          <line class="ard" x1="378" y1="472" x2="378" y2="445" marker-end="url(#m-arch)"/>
+          <line class="ard" x1="522" y1="472" x2="522" y2="445" marker-end="url(#m-arch)"/>
+          <line class="ard" x1="666" y1="472" x2="666" y2="445" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="676" y="462">carregado na inicialização</text>
+          <line class="ar" x1="730" y1="410" x2="795" y2="410" marker-end="url(#m-arch)"/>
+          <text class="lbl" x="763" y="402" text-anchor="middle">consulta</text>
+        </svg>
+      </div>
+      <figcaption><b>Um processo, dois serviços externos.</b> Só o loop do agente fala com o Claude, e só o índice vetorial fala com o Voyage na hora da pergunta. Todo o resto são arquivos locais carregados na memória quando o servidor sobe. Setas tracejadas mostram leituras na inicialização; setas contínuas mostram chamadas feitas a cada pergunta.</figcaption>
+    </figure>
+
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Camada</th><th>O que faz</th><th>Tecnologia</th></tr></thead>
+        <tbody>
+          <tr><td>Interface de chat</td><td>Envia a pergunta e desenha cada evento recebido como um passo: raciocínio, cards de ferramentas com as abas Results / What the model read / Input, a resposta, as fontes e o custo</td><td>HTML, CSS e JavaScript puros (sem build); <code>marked</code> e <code>DOMPurify</code> guardados localmente</td></tr>
+          <tr><td>Servidor de API</td><td>Mantém as conversas em memória, roda um agente por requisição, transforma eventos num fluxo Server-Sent Events, serve os PDFs para os links de citação</td><td>FastAPI, Uvicorn</td></tr>
+          <tr><td>Loop do agente</td><td>Recebe cada turno do Claude em streaming, roda as ferramentas pedidas em paralelo, devolve os resultados e para na resposta final</td><td>SDK Python da Anthropic (assíncrono, streaming da API Messages beta)</td></tr>
+          <tr><td>Callbacks</td><td>Tudo o que é observável: eventos da interface, saída no terminal, arquivos de trace, custo, citações, limites de argumentos</td><td>Classes Python simples</td></tr>
+          <tr><td>Toolkit</td><td>Oito ferramentas, cada uma com um JSON schema para o Claude e um handler em Python; valida as entradas</td><td>Python</td></tr>
+          <tr><td>Módulos de busca</td><td>Busca BM25, vetorial, no grafo e no sistema de arquivos sobre o índice</td><td>numpy, biblioteca padrão do Python</td></tr>
+          <tr><td>Ingestão</td><td>Transforma os PDFs nos arquivos de índice</td><td>PyMuPDF, numpy, SDK do Voyage</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ================================================================ -->
+    <h2 id="ingestion">Pipeline de ingestão</h2>
+    <p><code>uv run rag ingest</code> transforma <code>data/pdfs/</code> em tudo o que as buscas precisam. Os passos 1 a 5 rodam localmente em cerca de 5 segundos, usando todos os núcleos da CPU na extração. O passo 6 chama o Voyage e é o único lento e pago.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 280" role="img" aria-label="Ingestão: os PDFs passam pela extração e viram um objeto Book em memória. A partir do Book, três ramos gravam a árvore da biblioteca, o arquivo de trechos e o grafo de conceitos. Depois, os trechos ganham embeddings do Voyage em embeddings.npy.">
+          <defs><marker id="m-ing" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="bx2" x="20" y="116" width="100" height="56" rx="8"/>
+          <text class="mono12" x="70" y="140" text-anchor="middle">data/pdfs</text>
+          <text class="lbl" x="70" y="158" text-anchor="middle">25 arquivos</text>
+          <rect class="ac" x="160" y="106" width="150" height="76" rx="8"/>
+          <text class="ttl" x="235" y="132" text-anchor="middle">1 · Extrair</text>
+          <text class="mono" x="235" y="150" text-anchor="middle" fill="currentColor">extract.py</text>
+          <text class="lbl" x="235" y="167" text-anchor="middle">+ lê o índice remissivo</text>
+          <rect class="bx" x="350" y="116" width="120" height="56" rx="8"/>
+          <text class="ttl" x="410" y="140" text-anchor="middle">Objeto Book</text>
+          <text class="lbl" x="410" y="158" text-anchor="middle">texto + estrutura</text>
+          <line class="ar" x1="120" y1="144" x2="155" y2="144" marker-end="url(#m-ing)"/>
+          <line class="ar" x1="310" y1="144" x2="345" y2="144" marker-end="url(#m-ing)"/>
+
+          <rect class="st" x="530" y="22" width="170" height="44" rx="8"/><text class="ttl" x="615" y="49" text-anchor="middle">2 · Gravar biblioteca</text>
+          <rect class="kw" x="530" y="86" width="170" height="44" rx="8"/><text class="ttl" x="615" y="113" text-anchor="middle">3 · Dividir em trechos</text>
+          <rect class="vec" x="530" y="150" width="170" height="44" rx="8"/><text class="ttl" x="615" y="177" text-anchor="middle">6 · Embeddings (Voyage)</text>
+          <rect class="gr" x="530" y="214" width="170" height="44" rx="8"/><text class="ttl" x="615" y="236" text-anchor="middle">4 · Montar o grafo</text><text class="lbl" x="615" y="251" text-anchor="middle">entradas → conceitos</text>
+          <path class="ar" d="M470,144 H495 V44 H525" marker-end="url(#m-ing)"/>
+          <path class="ar" d="M495,108 H525" marker-end="url(#m-ing)"/>
+          <path class="ar" d="M495,144 V236 H525" marker-end="url(#m-ing)"/>
+          <line class="ar" x1="615" y1="130" x2="615" y2="145" marker-end="url(#m-ing)"/>
+
+          <rect class="bx2" x="750" y="22" width="230" height="44" rx="8"/><text class="mono" x="762" y="40" fill="currentColor">data/library/</text><text class="lbl" x="762" y="57">25 pastas de capítulos em .md</text>
+          <rect class="bx2" x="750" y="86" width="230" height="44" rx="8"/><text class="mono" x="762" y="104" fill="currentColor">index/chunks.jsonl</text><text class="lbl" x="762" y="121">11.895 trechos com metadados</text>
+          <rect class="bx2" x="750" y="150" width="230" height="44" rx="8"/><text class="mono" x="762" y="168" fill="currentColor">index/embeddings.npy</text><text class="lbl" x="762" y="185">11.895 × 1.024 float32</text>
+          <rect class="bx2" x="750" y="214" width="230" height="44" rx="8"/><text class="mono" x="762" y="232" fill="currentColor">index/graph.json</text><text class="lbl" x="762" y="249">6.214 conceitos · 29.556 arestas</text>
+          <line class="ar" x1="700" y1="44" x2="745" y2="44" marker-end="url(#m-ing)"/>
+          <line class="ar" x1="700" y1="108" x2="745" y2="108" marker-end="url(#m-ing)"/>
+          <line class="ar" x1="700" y1="172" x2="745" y2="172" marker-end="url(#m-ing)"/>
+          <line class="ar" x1="700" y1="236" x2="745" y2="236" marker-end="url(#m-ing)"/>
+        </svg>
+      </div>
+      <figcaption><b>Uma extração, quatro saídas.</b> Todo índice nasce do mesmo objeto Book, então um trecho achado pela busca por palavra-chave, um arquivo de capítulo e uma referência do grafo concordam sobre livro, seção e página. O passo 5 (não desenhado) grava o <code>manifest.json</code> com o catálogo e as configurações. O índice BM25 não fica em disco: é reconstruído a partir dos trechos em cerca de 1,5 segundo quando o servidor sobe.</figcaption>
+    </figure>
+
+    <!-- ================================================================ -->
+    <h2 id="extraction">Passo 1 · Extração</h2>
+    <p>Transformar um PDF em texto limpo e bem rotulado é a parte menos glamorosa do RAG e a que mais afeta a qualidade. O PyMuPDF devolve cada página como <em>blocos</em> de texto, que correspondem aproximadamente a parágrafos. Cada bloco recebe então quatro tratamentos:</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 340" role="img" aria-label="Anatomia de uma página extraída: palavras hifenizadas são reunidas, o rodapé corrente é descartado por se repetir em muitas páginas, e um título que bate com o sumário do PDF troca a seção atual, de modo que os parágrafos seguintes recebem o rótulo dessa seção.">
+          <defs><marker id="m-ex" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="lbl" x="40" y="14">Página 30 do PDF · página impressa 6 · Fundamentals of Software Architecture</text>
+          <rect class="bx" x="40" y="22" width="260" height="304" rx="6"/>
+          <rect class="bx2" x="60" y="40" width="220" height="30" rx="4"/>
+          <text class="lbl" x="70" y="59">Figure 1-5. Architecture decisions are…</text>
+          <rect class="bx2" x="60" y="80" width="220" height="40" rx="4"/>
+          <text class="lbl" x="70" y="96">We discuss architecture decisions… Chap‐</text>
+          <text class="lbl" x="70" y="111">ter 21.</text>
+          <rect class="ac" x="60" y="130" width="220" height="24" rx="4"/>
+          <text class="ttl" x="70" y="146">Laws of Software Architecture</text>
+          <rect class="bx2" x="60" y="162" width="220" height="78" rx="4"/>
+          <text class="lbl" x="70" y="180">As your two authors set out to write</text>
+          <text class="lbl" x="70" y="195">the first edition of this book, we had</text>
+          <text class="lbl" x="70" y="210">an ambitious goal: we hoped to find…</text>
+          <rect class="bx2" x="60" y="248" width="220" height="26" rx="4"/>
+          <text class="lbl" x="70" y="265">Everything in software architecture is…</text>
+          <rect class="bad" x="60" y="290" width="220" height="22" rx="4"/>
+          <text class="lbl t-bad" x="70" y="305">6  |  Chapter 1: Introduction</text>
+          <line class="strike" x1="66" y1="301" x2="204" y2="301"/>
+
+          <line class="ar" x1="284" y1="100" x2="326" y2="100"/>
+          <text class="lbl" x="332" y="96">Junta hifenização de quebra de linha:</text>
+          <text class="mono" x="332" y="112" fill="currentColor">"Chap‐ / ter" → "Chapter"</text>
+          <line class="ar" x1="284" y1="301" x2="326" y2="301"/>
+          <text class="lbl" x="332" y="297">Bloco de borda repetido em 3+ páginas:</text>
+          <text class="lbl t-bad" x="332" y="313">rodapé corrente, descartado</text>
+          <line class="ar" x1="284" y1="200" x2="326" y2="200"/>
+          <text class="lbl" x="332" y="196">Cada parágrafo recebe o rótulo de</text>
+          <text class="lbl" x="332" y="212">livro, caminho da seção e página</text>
+
+          <text class="ttl" x="640" y="40">Sumário do PDF (marcadores)</text>
+          <rect class="bx2" x="632" y="50" width="348" height="140" rx="6"/>
+          <text class="mono" x="644" y="72" fill="currentColor">Chapter 1. Introduction ············ p.25</text>
+          <text class="mono" x="660" y="92" fill="currentColor">Defining Software Architecture ··· p.26</text>
+          <rect class="ac" x="638" y="99" width="336" height="20" rx="3"/>
+          <text class="mono" x="660" y="113" fill="currentColor">Laws of Software Architecture ···· p.30</text>
+          <text class="mono" x="660" y="134" fill="currentColor">Expectations of an Architect ····· p.32</text>
+          <text class="mono" x="644" y="156" fill="currentColor">Part I. Foundations ················ p.39</text>
+          <text class="mono" x="660" y="177" fill="currentColor">Chapter 2. Architectural Thinking  p.41</text>
+          <path class="ar" d="M636,109 C560,109 380,142 286,142" marker-end="url(#m-ex)"/>
+          <text class="lbl" x="470" y="142" text-anchor="middle">a entrada diz p.30;</text>
+          <text class="lbl" x="470" y="157" text-anchor="middle">o título é achado aqui</text>
+
+          <text class="ttl" x="640" y="226">Também detectado por livro</text>
+          <text class="lbl" x="640" y="248">Deslocamento: pág. do PDF = pág. impressa + 24</text>
+          <text class="lbl" x="640" y="266">(pelos números em cabeçalhos e rodapés)</text>
+          <text class="lbl" x="640" y="288">Índice remissivo começa na pág. 531 do PDF</text>
+          <text class="lbl" x="640" y="306">(tudo depois dele é ignorado)</text>
+        </svg>
+      </div>
+      <figcaption><b>O sumário faz a rotulagem.</b> Os marcadores do PDF dão a página onde cada seção começa. O extrator acha o título dessa seção na página e troca a seção atual ali, então os parágrafos acima do título continuam na seção anterior.</figcaption>
+    </figure>
+
+    <h3>O que o extrator produz</h3>
+    <ul>
+      <li><strong>Unidades</strong>, uma por pedaço do tamanho de um capítulo. Cada uma é um capítulo, apêndice, abertura de parte ou material pré ou pós-textual, com páginas de início e fim e a parte a que pertence. Capa, copyright, sumário, índice e colofão são ignorados.</li>
+      <li><strong>Seções</strong>, cada entrada do sumário dentro de uma unidade, com um caminho como <code>Chapter 6. Workflow › Sagas › Saga Failure Modes</code>.</li>
+      <li><strong>Parágrafos</strong>, cada um com sua página no PDF, sua seção e uma marcação se ele for o próprio título.</li>
+      <li><strong>Deslocamento de página</strong>, achado contando, em blocos pequenos com números nas bordas da página, a diferença entre a página do PDF e o número impresso. A diferença mais comum vence se aparecer pelo menos 10 vezes.</li>
+    </ul>
+
+    <h3>Problemas reais encontrados e corrigidos</h3>
+    <div class="two">
+      <div class="card"><h4>Marcadores errados</h4><p>No <em>Head First Software Architecture</em>, os marcadores dos capítulos 2 e 3 apontam para a página 63, que ainda está dentro do capítulo 1 (as soluções dos exercícios dele vão até a página 76). Quando um capítulo divide a página inicial com outro ou começa mais de 12 páginas antes da sua primeira seção, o extrator procura "Chapter N" nos cabeçalhos correntes e começa o capítulo na página anterior à primeira ocorrência.</p></div>
+      <div class="card"><h4>Capítulos que não são capítulos</h4><p>O <em>Fundamentals of Software Architecture</em> termina com "Discussion Questions", cujas entradas se chamam "Chapter 1: Introduction" e assim por diante. Isso criava capítulos duplicados. Agora, uma entrada "Chapter N" aninhada sob qualquer coisa que não seja uma Parte conta como seção.</p></div>
+    </div>
+
+    <h3>Passo 2 · A árvore da biblioteca</h3>
+    <p>Cada unidade vira um arquivo markdown. As partes viram pastas. Os títulos vêm do sumário, e marcadores <code>[page N]</code> permitem que um leitor ou o agente pule para qualquer página do PDF. Cada livro também ganha um <code>README.md</code> com seu sumário (capítulos e dois níveis de seções), e a raiz ganha um catálogo.</p>
+<pre>data/library/
+├── README.md                                <span class="c"># catálogo: 25 livros, páginas, nº de capítulos</span>
+└── learning-domain-driven-design/
+    ├── README.md                            <span class="c"># sumário: capítulos e seções com páginas</span>
+    ├── 01-preface.md
+    ├── part-i-strategic-design/
+    │   ├── 03-part-i-strategic-design.md
+    │   ├── 04-chapter-1-analyzing-business-domains.md
+    │   └── 06-chapter-3-managing-domain-complexity.md
+    └── 24-appendix-a-applying-ddd-a-case-study.md
+
+<span class="c"># dentro de um arquivo de capítulo</span>
+# Chapter 1. Analyzing Business Domains
+&gt; Book: Learning Domain-Driven Design | PDF pp. 29-46 (printed 3-20)
+[page 31 / printed 5]
+Uber’s core subdomains affect its bottom line. …
+…
+### Comparing Subdomains</pre>
+
+    <!-- ================================================================ -->
+    <h2 id="chunking">Passo 3 · Divisão em trechos</h2>
+    <p>A busca devolve trechos, então as fronteiras dos trechos decidem o que o modelo vai ler. Um trecho grande demais mistura assuntos e borra seu embedding. Um pequeno demais perde o contexto que o torna compreensível. O divisor em <code>chunking.py</code> foi escrito do zero e segue a estrutura do livro.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 250" role="img" aria-label="Divisão em trechos: parágrafos são agrupados em trechos de cerca de 320 palavras. Trechos consecutivos dentro de uma seção se sobrepõem em cerca de 60 palavras de frases inteiras. Na fronteira de uma seção, o divisor faz um corte limpo, sem sobreposição.">
+          <defs><marker id="m-ch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="lbl" x="20" y="22">Parágrafos de um capítulo (largura ∝ nº de palavras)</text>
+          <rect class="bx2" x="20" y="34" width="90" height="30" rx="4"/>
+          <rect class="bx2" x="114" y="34" width="140" height="30" rx="4"/>
+          <rect class="bx2" x="258" y="34" width="60" height="30" rx="4"/>
+          <rect class="bx2" x="322" y="34" width="170" height="30" rx="4"/>
+          <rect class="bx2" x="496" y="34" width="120" height="30" rx="4"/>
+          <rect class="bx2" x="632" y="34" width="80" height="30" rx="4"/>
+          <rect class="bx2" x="716" y="34" width="200" height="30" rx="4"/>
+          <rect class="bx2" x="920" y="34" width="60" height="30" rx="4"/>
+          <text class="lbl" x="318" y="82" text-anchor="middle">§ Sagas</text>
+          <text class="lbl" x="806" y="82" text-anchor="middle">§ Saga Failure Modes</text>
+          <line class="ard" x1="624" y1="28" x2="624" y2="196"/>
+
+          <rect class="kw" x="20" y="108" width="298" height="40" rx="6"/>
+          <text class="ttl" x="150" y="133" text-anchor="middle">trecho 1 · ~300 palavras</text>
+          <rect class="kw" x="290" y="114" width="326" height="40" rx="6" fill-opacity=".6"/>
+          <text class="ttl" x="470" y="139" text-anchor="middle">trecho 2</text>
+          <rect class="ac" x="290" y="114" width="28" height="40"/>
+          <rect class="kw" x="632" y="108" width="348" height="40" rx="6"/>
+          <text class="ttl" x="806" y="133" text-anchor="middle">trecho 3 · recomeça</text>
+
+          <line class="ar" x1="304" y1="178" x2="304" y2="158" marker-end="url(#m-ch)"/>
+          <text class="lbl" x="304" y="194" text-anchor="middle">sobreposição de ~60 palavras (frases inteiras)</text>
+          <text class="lbl" x="632" y="214">corte limpo na fronteira de seção,</text>
+          <text class="lbl" x="632" y="230">sem sobreposição entre seções</text>
+          <text class="lbl" x="20" y="232">O que vira embedding:</text>
+          <text class="mono" x="150" y="232" fill="currentColor">"Building Microservices &gt; Chapter 6. Workflow &gt; Sagas" + texto</text>
+        </svg>
+      </div>
+      <figcaption><b>Entram parágrafos, saem trechos que respeitam a estrutura.</b> A sobreposição mantém um fato que cruza uma fronteira encontrável pelos dois lados. Quebras de seção reiniciam o trecho, para que um trecho não misture dois assuntos. O caminho colocado na frente de cada trecho diz ao embedding a que "este padrão" se refere.</figcaption>
+    </figure>
+
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Regra</th><th>Valor</th><th>Por quê</th></tr></thead>
+        <tbody>
+          <tr><td>Unidade mínima</td><td>parágrafo inteiro</td><td>Nunca cortar uma frase ao meio se der para evitar</td></tr>
+          <tr><td>Tamanho-alvo</td><td class="num">320 palavras</td><td>Cerca de 430 tokens: uma ideia mais seu contexto</td></tr>
+          <tr><td>Máximo absoluto</td><td class="num">420 palavras</td><td>Parágrafos maiores são cortados no fim das frases e, em último caso, por palavras (código, tabelas)</td></tr>
+          <tr><td>Sobreposição</td><td class="num">60 palavras</td><td>Frases inteiras do fim do trecho anterior</td></tr>
+          <tr><td>Mínimo antes de quebrar na seção</td><td class="num">80 palavras</td><td>Seções menores se juntam à seguinte em vez de virar sobras de 20 palavras</td></tr>
+          <tr><td>Escopo</td><td>um capítulo</td><td>Um trecho nunca atravessa dois capítulos</td></tr>
+          <tr><td>Rabo minúsculo</td><td class="num">&lt; 40 palavras</td><td>Junta-se ao trecho anterior, por exemplo uma legenda solta</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>O resultado são 11.895 trechos com mediana de 254 palavras; 95% têm menos de 316. Cada um é guardado como uma linha de JSON:</p>
+<pre>{"id": "building-microservices:00318",
+ "book": "building-microservices", "book_title": "Building Microservices",
+ "chapter": "Chapter 6. Workflow",
+ "section_path": ["Chapter 6. Workflow", "Sagas", "Saga Failure Modes"],
+ "page_start": 212, "page_end": 214, "printed_start": 186, "printed_end": 188,
+ "file": "building-microservices/part-ii-implementation/15-chapter-6-workflow.md",
+ "words": 306, "unit": 15,
+ "text": "Instead, if you want to implement a rollback, you need to implement a compensating transaction. …"}</pre>
+
+    <!-- ================================================================ -->
+    <h2 id="graph-build">Passo 4 · Montagem do grafo de conhecimento</h2>
+    <p>Muitos sistemas de GraphRAG pedem a um LLM que leia cada trecho e extraia entidades e relações, o que custa caro e adiciona ruído. Estes livros já trazem um mapa de conceitos feito à mão: o <strong>índice remissivo</strong>, escrito por indexadores profissionais, com termos, subtermos, remissões e números de página. O grafo é construído a partir dele.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 300" role="img" aria-label="Um trecho de índice remissivo vira nós e arestas do grafo: subentradas indentadas viram arestas de subtópico, remissões 'see also' viram arestas de ver também, e conceitos indexados nas mesmas seções dos livros viram arestas de coocorrência.">
+          <defs><marker id="m-gb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="bx2" x="20" y="20" width="360" height="260" rx="8"/>
+          <text class="ttl" x="36" y="44">Entradas do índice (simplificadas)</text>
+          <text class="mono12" x="36" y="78">sagas, 212, 232–260</text>
+          <text class="mono12" x="68" y="102">choreographed sagas, 241</text>
+          <text class="mono12" x="68" y="126">orchestrated sagas, 233</text>
+          <text class="mono12" x="36" y="154">distributed transactions,</text>
+          <text class="mono12" x="68" y="178">206 (see also sagas)</text>
+          <text class="mono12" x="36" y="206">compensating updates, 258</text>
+          <text class="lbl" x="36" y="240">indentação → pai/filho</text>
+          <text class="lbl" x="36" y="258">nºs de página → páginas do PDF via deslocamento</text>
+
+          <line class="ar" x1="384" y1="150" x2="456" y2="150" marker-end="url(#m-gb)"/>
+          <text class="lbl" x="420" y="140" text-anchor="middle">analisa,</text>
+          <text class="lbl" x="420" y="170" text-anchor="middle">funde ×25</text>
+
+          <line class="e-st" x1="700" y1="150" x2="560" y2="64"/>
+          <line class="e-st" x1="700" y1="150" x2="860" y2="64"/>
+          <line class="e-vec" x1="700" y1="150" x2="560" y2="240"/>
+          <line class="e-gr" x1="700" y1="150" x2="860" y2="240"/>
+          <circle class="acf" cx="700" cy="150" r="20"/>
+          <text class="ttl" x="700" y="188" text-anchor="middle">sagas</text>
+          <circle cx="560" cy="64" r="9" fill="var(--st)"/>
+          <text x="560" y="44" text-anchor="middle">choreographed sagas</text>
+          <circle cx="860" cy="64" r="9" fill="var(--st)"/>
+          <text x="860" y="44" text-anchor="middle">orchestrated sagas</text>
+          <circle cx="560" cy="240" r="9" fill="var(--vec)"/>
+          <text x="560" y="268" text-anchor="middle">distributed transactions</text>
+          <circle cx="860" cy="240" r="9" fill="var(--gr)"/>
+          <text x="860" y="268" text-anchor="middle">compensating updates</text>
+          <text class="lbl t-st" x="610" y="120" text-anchor="end">subtópico</text>
+          <text class="lbl t-st" x="802" y="124">subtópico</text>
+          <text class="lbl t-vec" x="590" y="186" text-anchor="end">ver também</text>
+          <text class="lbl t-gr" x="806" y="180">coocorre nas</text>
+          <text class="lbl t-gr" x="806" y="194">mesmas seções</text>
+        </svg>
+      </div>
+      <figcaption><b>Três tipos de aresta, todos rastreáveis até as páginas.</b> Arestas de subtópico vêm da hierarquia do índice, arestas de "ver também" vêm das remissões dos indexadores, e arestas de coocorrência são calculadas a partir das seções em que caem as páginas de cada conceito. As entradas foram simplificadas para o desenho.</figcaption>
+    </figure>
+
+    <h3>Como é construído</h3>
+    <ol class="steps-list">
+      <li><b>Ler as páginas do índice</b>Para cada linha, o PyMuPDF dá sua posição x. A indentação em relação à margem esquerda da coluna dá o nível. Números no fim, como <code>304-307</code>, são referências de página; <code>(see …)</code> e <code>(see also …)</code> são remissões. Linhas quebradas e palavras cortadas por hífen são emendadas. O resultado são cerca de 22.000 entradas nos 25 livros, de 113 no menor índice a 2.239 no maior.</li>
+      <li><b>Normalizar e fundir</b>Cada termo ganha uma chave: minúsculas, sem pontuação, plurais dobrados, para que "Sagas" e "saga" coincidam. "EDA (event-driven architecture)" vira o conceito <em>event-driven architecture</em> com o apelido <em>EDA</em>. Entradas sem páginas que só dizem "see X" viram apelidos de X. Conceitos com a mesma chave se fundem entre livros.</li>
+      <li><b>Mapear páginas para seções</b>Usando o deslocamento, cada página do índice vira uma página do PDF e depois a seção mais específica do sumário que a cobre. Assim cada conceito sabe quais seções de quais livros o discutem.</li>
+      <li><b>Criar as arestas</b>Arestas de subtópico só entram quando a subentrada é ela própria um conceito em algum lugar do acervo; subentradas genéricas como "definition" ou "examples" são ignoradas. Arestas de "ver também" vêm direto do índice. Na coocorrência, todo par de conceitos que divide pelo menos 2 seções recebe uma nota, e cada conceito indica seus 24 parceiros mais fortes. As arestas valem nos dois sentidos, então conceitos muito compartilhados podem acabar com mais. Seções indexadas com mais de 80 conceitos contam só os 80 mais raros, para limitar o ruído.</li>
+    </ol>
+    <div class="formula">related(a, b) = shared_sections(a, b) / √( sections(a) × sections(b) )</div>
+    <p>A nota é um cosseno sobre conjuntos de seções. Dois conceitos que sempre aparecem juntos ficam perto de 1. Um par em que um conceito está em toda parte (como "microservices") e o outro é raro fica com nota baixa, o que impede conceitos comuns de se ligarem a tudo. O grafo final tem <strong>6.214 conceitos, 29.556 arestas e 595 apelidos</strong>.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="embedding">Passo 6 · Embeddings</h2>
+    <p>O texto de cada trecho, com o caminho <code>Livro &gt; Capítulo &gt; Seção</code> na frente, é enviado ao modelo <code>voyage-4</code> do Voyage com <code>input_type="document"</code>, e volta um vetor de 1.024 números. As perguntas recebem embedding depois, com <code>input_type="query"</code>. O Voyage ajusta os dois tipos de entrada de forma diferente para que perguntas curtas casem melhor com trechos mais longos.</p>
+    <ul>
+      <li><strong>Em lotes:</strong> até 96 trechos por requisição.</li>
+      <li><strong>Com cache e retomável:</strong> cada vetor é guardado sob um hash de modelo, dimensão e texto em <code>embedding_cache/</code>. Rodar de novo só gera o que é novo ou mudou, e uma execução interrompida continua de onde parou.</li>
+      <li><strong>Atento a limites de taxa:</strong> uma conta Voyage sem forma de pagamento fica limitada a 3 requisições e 10.000 tokens por minuto. Nesse caso o processo reduz os lotes e espera, em vez de quebrar. O texto a ser processado tem cerca de 2,9 milhões de palavras (aproximadamente 4 milhões de tokens), o que leva horas com esse limite e minutos sem ele; a cota gratuita do Voyage cobre tudo de qualquer forma.</li>
+    </ul>
+    <p>A saída é o <code>embeddings.npy</code>, uma matriz de 11.895 linhas por 1.024 colunas de floats de 32 bits (cerca de 49 MB), cuja ordem de linhas acompanha o <code>chunks.jsonl</code>.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="search">Quatro formas de buscar</h2>
+    <p>Nenhum método de busca sozinho dá conta de todo tipo de pergunta. O agente recebe oito ferramentas em quatro famílias, mais uma combinação, cada uma boa num tipo diferente de pergunta.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Família</th><th>Ferramentas</th><th>Encontra coisas por</th><th>Vence em</th><th>Deixa passar</th></tr></thead>
+        <tbody>
+          <tr><td><span class="tag kw">Palavra-chave</span></td><td><code>keyword_search</code></td><td>palavras exatas, pesadas pela raridade</td><td>nomes, siglas, "frases entre aspas"</td><td>paráfrases e sinônimos</td></tr>
+          <tr><td><span class="tag vec">Vetorial</span></td><td><code>semantic_search</code></td><td>significado (similaridade de embeddings)</td><td>perguntas conceituais com suas próprias palavras</td><td>jargão exato, nomes raros</td></tr>
+          <tr><td><span class="tag hyb">Híbrida</span></td><td><code>hybrid_search</code></td><td>as duas, fundidas por posição</td><td>uma primeira busca segura</td><td>perguntas de estrutura e cobertura</td></tr>
+          <tr><td><span class="tag gr">Grafo</span></td><td><code>explore_concept</code><br><code>find_connection</code></td><td>o mapa de conceitos dos indexadores</td><td>"quais livros tratam de X", "como X se relaciona com Y"</td><td>o texto em si (ele aponta para seções)</td></tr>
+          <tr><td><span class="tag st">Estrutura</span></td><td><code>list_dir</code><br><code>read_file</code><br><code>grep</code></td><td>a organização do próprio livro</td><td>"resuma o capítulo 3", ler em volta de um resultado</td><td>achar algo quando não se sabe onde está</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ================================================================ -->
+    <h3 id="bm25">Busca por palavra-chave: BM25, do zero</h3>
+    <p>O BM25 é a função de pontuação padrão por trás da maioria dos buscadores. Na construção, cada trecho é tokenizado: minúsculas, palavras vazias como "the" e "of" removidas, plurais dobrados para que "microservices" case com "microservice". Os tokens vão para um <strong>índice invertido</strong>, que mapeia cada termo para os trechos que o contêm e quantas vezes. Na consulta, só os trechos listados sob os termos da pergunta são pontuados.</p>
+    <div class="formula">score(trecho, consulta) = Σ sobre os termos t da consulta de
+    IDF(t) · tf · (k1 + 1) / ( tf + k1 · (1 − b + b · |trecho| / tam_médio) )
+
+IDF(t) = ln( 1 + (N − df + 0.5) / (df + 0.5) )        k1 = 1.4,  b = 0.75,  N = 11.895</div>
+    <ul>
+      <li><strong>IDF</strong> (frequência inversa nos documentos) faz palavras raras valerem mais. "compensating" aparece em poucos trechos, então pesa mais que "transaction".</li>
+      <li><strong>Saturação do tf</strong> (k1) faz a décima menção de uma palavra somar bem menos que a segunda.</li>
+      <li><strong>Normalização por tamanho</strong> (b) impede trechos longos de vencerem só por terem mais palavras.</li>
+    </ul>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 250" role="img" aria-label="BM25 para a consulta compensating transaction saga: cada termo busca sua lista de postings no índice invertido, cada trecho que casa recebe uma contribuição por termo, e as contribuições se somam. O melhor trecho, do Building Microservices, tem nota 23,83.">
+          <defs><marker id="m-bm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="cap" x="20" y="20">TERMOS · IDF</text>
+          <text class="cap" x="250" y="20">ÍNDICE INVERTIDO · POSTINGS (id do trecho, frequência)</text>
+          <text class="cap" x="760" y="20">MELHOR RESULTADO</text>
+
+          <rect class="kw" x="20" y="36" width="190" height="40" rx="7"/>
+          <text class="mono12" x="34" y="61">compensating</text><text class="lbl" x="196" y="61" text-anchor="end">IDF 5,17</text>
+          <rect class="kw" x="20" y="96" width="190" height="40" rx="7"/>
+          <text class="mono12" x="34" y="121">transaction</text><text class="lbl" x="196" y="121" text-anchor="end">IDF 3,10</text>
+          <rect class="kw" x="20" y="156" width="190" height="40" rx="7"/>
+          <text class="mono12" x="34" y="181">saga</text><text class="lbl" x="196" y="181" text-anchor="end">IDF 4,03</text>
+
+          <line class="ar" x1="210" y1="56" x2="246" y2="56" marker-end="url(#m-bm)"/>
+          <line class="ar" x1="210" y1="116" x2="246" y2="116" marker-end="url(#m-bm)"/>
+          <line class="ar" x1="210" y1="176" x2="246" y2="176" marker-end="url(#m-bm)"/>
+
+          <g>
+            <rect class="bx2" x="250" y="40" width="80" height="32" rx="5"/><text class="mono" x="290" y="60" text-anchor="middle" fill="currentColor">…</text>
+            <rect class="ac" x="336" y="40" width="96" height="32" rx="5"/><text class="mono" x="384" y="60" text-anchor="middle" fill="currentColor">00318 ×6</text>
+            <rect class="bx2" x="438" y="40" width="96" height="32" rx="5"/><text class="mono" x="486" y="60" text-anchor="middle" fill="currentColor">outro ×1</text>
+            <rect class="bx2" x="540" y="40" width="96" height="32" rx="5"/><text class="mono" x="588" y="60" text-anchor="middle" fill="currentColor">outro ×2</text>
+          </g>
+          <g>
+            <rect class="bx2" x="250" y="100" width="96" height="32" rx="5"/><text class="mono" x="298" y="120" text-anchor="middle" fill="currentColor">outro ×4</text>
+            <rect class="ac" x="352" y="100" width="96" height="32" rx="5"/><text class="mono" x="400" y="120" text-anchor="middle" fill="currentColor">00318 ×13</text>
+            <rect class="bx2" x="454" y="100" width="182" height="32" rx="5"/><text class="mono" x="545" y="120" text-anchor="middle" fill="currentColor">… centenas mais</text>
+          </g>
+          <g>
+            <rect class="bx2" x="250" y="160" width="96" height="32" rx="5"/><text class="mono" x="298" y="180" text-anchor="middle" fill="currentColor">outro ×2</text>
+            <rect class="bx2" x="352" y="160" width="80" height="32" rx="5"/><text class="mono" x="392" y="180" text-anchor="middle" fill="currentColor">…</text>
+            <rect class="ac" x="438" y="160" width="96" height="32" rx="5"/><text class="mono" x="486" y="180" text-anchor="middle" fill="currentColor">00318 ×5</text>
+          </g>
+          <line class="ar" x1="636" y1="116" x2="755" y2="116" marker-end="url(#m-bm)"/>
+          <text class="lbl" x="696" y="108" text-anchor="middle">soma por trecho</text>
+
+          <rect class="bx" x="760" y="36" width="220" height="168" rx="8"/>
+          <text class="ttl" x="774" y="58">Building Microservices</text>
+          <text class="lbl" x="774" y="75">Saga Failure Modes · pp. 212–214</text>
+          <text class="mono" x="774" y="102" fill="currentColor">compensating</text><text class="mono" x="966" y="102" text-anchor="end" fill="currentColor">+9,83</text>
+          <text class="mono" x="774" y="122" fill="currentColor">transaction</text><text class="mono" x="966" y="122" text-anchor="end" fill="currentColor">+6,64</text>
+          <text class="mono" x="774" y="142" fill="currentColor">saga</text><text class="mono" x="966" y="142" text-anchor="end" fill="currentColor">+7,36</text>
+          <line x1="774" y1="154" x2="966" y2="154" stroke="var(--line-2)"/>
+          <text class="ttl" x="774" y="176">BM25</text><text class="ttl" x="966" y="176" text-anchor="end">23,83</text>
+          <text class="lbl" x="20" y="232">O filtro de frase "compensating transaction" (entre aspas) mantém 20 dos trechos que casaram; só esses são ranqueados.</text>
+        </svg>
+      </div>
+      <figcaption><b>Toda posição tem explicação.</b> A ferramenta devolve a contribuição de cada termo, e a interface as mostra como etiquetas sob cada resultado. Todos os números do trecho 00318 vêm de uma consulta real (as contagens incluem o cabeçalho com o caminho do trecho); as outras entradas de postings são ilustrativas.</figcaption>
+    </figure>
+    <p>Uma frase entre aspas, como <code>"strangler fig"</code>, funciona como filtro: só ficam os trechos que contêm exatamente essa frase. A verificação roda apenas nos trechos que já casaram com os termos, o que a mantém rápida. O índice inteiro tem cerca de 30.000 termos distintos e é reconstruído em memória na inicialização.</p>
+
+    <!-- ================================================================ -->
+    <h3 id="vector">Busca vetorial: uma matriz e um produto escalar</h3>
+    <p>Não há banco de dados vetorial. Com 11.895 vetores, uma varredura por força bruta é uma única multiplicação matriz–vetor, que o numpy faz quase instantaneamente. E ela é <em>exata</em>: índices de vizinho mais próximo aproximado trocam um pouco de precisão por velocidade, uma troca que só compensa com milhões de vetores.</p>
+    <div class="formula">cosseno(a, b) = (a · b) / (‖a‖ · ‖b‖)
+
+Normaliza cada linha uma vez, na carga:  M̂ = M / ‖M‖
+Depois, para cada consulta:              scores = M̂ · q̂      (cosseno de todos os trechos de uma vez)</div>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 250" role="img" aria-label="Busca vetorial: a pergunta vira um vetor de consulta de 1.024 números, multiplicado pela matriz normalizada de trechos de 11.895 linhas, gerando uma nota de cosseno por trecho; as k maiores notas são selecionadas.">
+          <defs><marker id="m-v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="bx" x="20" y="88" width="160" height="64" rx="8"/>
+          <text x="100" y="108" text-anchor="middle">"como dividir</text>
+          <text x="100" y="124" text-anchor="middle">um monólito</text>
+          <text x="100" y="140" text-anchor="middle">com segurança?"</text>
+          <line class="ar" x1="180" y1="120" x2="232" y2="120" marker-end="url(#m-v)"/>
+          <text class="lbl" x="206" y="112" text-anchor="middle">embedding</text>
+
+          <rect class="vec" x="238" y="34" width="24" height="172" rx="3"/>
+          <text class="ttl" x="250" y="226" text-anchor="middle">q̂</text>
+          <text class="lbl" x="250" y="242" text-anchor="middle">1.024</text>
+          <line class="ar" x1="268" y1="120" x2="324" y2="120" marker-end="url(#m-v)"/>
+          <text class="lbl" x="296" y="112" text-anchor="middle">produto</text>
+          <text class="lbl" x="296" y="140" text-anchor="middle">c/ cada linha</text>
+
+          <rect class="vec" x="330" y="34" width="240" height="172" rx="4" fill-opacity=".55"/>
+          <line x1="330" y1="56" x2="570" y2="56" stroke="var(--vec)" stroke-opacity=".5"/>
+          <line x1="330" y1="78" x2="570" y2="78" stroke="var(--vec)" stroke-opacity=".5"/>
+          <line x1="330" y1="100" x2="570" y2="100" stroke="var(--vec)" stroke-opacity=".5"/>
+          <text class="ttl" x="450" y="138" text-anchor="middle">M̂ · vetores dos trechos</text>
+          <text class="lbl" x="450" y="156" text-anchor="middle">11.895 linhas × 1.024 colunas</text>
+          <text class="lbl" x="450" y="172" text-anchor="middle">toda linha tem norma 1</text>
+          <text class="lbl" x="450" y="226" text-anchor="middle">carregada de embeddings.npy na inicialização</text>
+
+          <line class="ar" x1="570" y1="120" x2="620" y2="120" marker-end="url(#m-v)"/>
+          <rect class="bx2" x="626" y="34" width="24" height="172" rx="3"/>
+          <text class="ttl" x="638" y="226" text-anchor="middle">notas</text>
+          <text class="lbl" x="638" y="242" text-anchor="middle">11.895</text>
+          <line class="ar" x1="650" y1="120" x2="700" y2="120" marker-end="url(#m-v)"/>
+          <text class="lbl" x="675" y="112" text-anchor="middle">top k</text>
+
+          <rect class="bx" x="706" y="50" width="274" height="140" rx="8"/>
+          <text class="ttl" x="720" y="74">Trechos ranqueados</text>
+          <text class="lbl" x="720" y="96">argpartition acha os k maiores em O(n),</text>
+          <text class="lbl" x="720" y="112">e só esses k são ordenados.</text>
+          <text class="lbl" x="720" y="136">Cada resultado traz seu cosseno, e a</text>
+          <text class="lbl" x="720" y="152">interface mostra quanto ele fica acima</text>
+          <text class="lbl" x="720" y="168">da mediana (a dispersão do campo).</text>
+        </svg>
+      </div>
+      <figcaption><b>Normaliza uma vez, multiplica a cada consulta.</b> Com cada linha já normalizada para comprimento 1, o produto escalar é o cosseno, então uma multiplicação dá nota à biblioteca inteira. Um filtro de <code>book</code> só restringe quais linhas participam.</figcaption>
+    </figure>
+
+    <!-- ================================================================ -->
+    <h3 id="hybrid">Busca híbrida: Reciprocal Rank Fusion</h3>
+    <p>A busca híbrida roda o BM25 e a busca vetorial, pega cerca dos 30 primeiros de cada uma e funde as duas listas. As notas do BM25 não têm limite superior, enquanto os cossenos ficam entre −1 e 1, então as notas brutas não são comparáveis. A <strong>Reciprocal Rank Fusion</strong> (fusão por posição recíproca) usa só as posições:</p>
+    <div class="formula">RRF(trecho) = Σ sobre os rankings de  1 / (60 + posição)</div>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 290" role="img" aria-label="Exemplo de reciprocal rank fusion: o BM25 ordena A, B, C, D e a busca vetorial ordena C, E, B, F. As notas fundidas põem C em primeiro e B em segundo, porque os dois rankings os encontraram, à frente de A e E, que só um ranking encontrou.">
+          <defs><marker id="m-rrf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="cap" x="40" y="22">RANKING BM25</text>
+          <text class="cap" x="280" y="22">RANKING VETORIAL</text>
+          <text class="cap" x="640" y="22">FUSÃO: Σ 1/(60 + POSIÇÃO) NAS DUAS LISTAS</text>
+
+          <rect class="kw" x="40" y="40" width="150" height="34" rx="6"/><text x="56" y="62">#1  trecho A</text>
+          <rect class="kw" x="40" y="86" width="150" height="34" rx="6"/><text x="56" y="108">#2  trecho B</text>
+          <rect class="kw" x="40" y="132" width="150" height="34" rx="6"/><text x="56" y="154">#3  trecho C</text>
+          <rect class="kw" x="40" y="178" width="150" height="34" rx="6"/><text x="56" y="200">#4  trecho D</text>
+
+          <rect class="vec" x="280" y="40" width="150" height="34" rx="6"/><text x="296" y="62">#1  trecho C</text>
+          <rect class="vec" x="280" y="86" width="150" height="34" rx="6"/><text x="296" y="108">#2  trecho E</text>
+          <rect class="vec" x="280" y="132" width="150" height="34" rx="6"/><text x="296" y="154">#3  trecho B</text>
+          <rect class="vec" x="280" y="178" width="150" height="34" rx="6"/><text x="296" y="200">#4  trecho F</text>
+
+          <rect class="hyb" x="640" y="36" width="340" height="32" rx="6"/><text class="ttl" x="656" y="57">C</text><text class="mono" x="690" y="57" fill="currentColor">1/(60+3) + 1/(60+1) = 0.03227</text><text class="lbl" x="966" y="57" text-anchor="end">ambos</text>
+          <rect class="hyb" x="640" y="76" width="340" height="32" rx="6"/><text class="ttl" x="656" y="97">B</text><text class="mono" x="690" y="97" fill="currentColor">1/(60+2) + 1/(60+3) = 0.03200</text><text class="lbl" x="966" y="97" text-anchor="end">ambos</text>
+          <rect class="bx" x="640" y="116" width="340" height="32" rx="6"/><text class="ttl" x="656" y="137">A</text><text class="mono" x="690" y="137" fill="currentColor">1/(60+1)            = 0.01639</text><text class="lbl" x="966" y="137" text-anchor="end">só BM25</text>
+          <rect class="bx" x="640" y="156" width="340" height="32" rx="6"/><text class="ttl" x="656" y="177">E</text><text class="mono" x="690" y="177" fill="currentColor">1/(60+2)            = 0.01613</text><text class="lbl" x="966" y="177" text-anchor="end">só vetorial</text>
+          <rect class="bx" x="640" y="196" width="340" height="32" rx="6"/><text class="ttl" x="656" y="217">D</text><text class="mono" x="690" y="217" fill="currentColor">1/(60+4)            = 0.01563</text><text class="lbl" x="966" y="217" text-anchor="end">só BM25</text>
+          <rect class="bx" x="640" y="236" width="340" height="32" rx="6"/><text class="ttl" x="656" y="257">F</text><text class="mono" x="690" y="257" fill="currentColor">1/(60+4)            = 0.01563</text><text class="lbl" x="966" y="257" text-anchor="end">só vetorial</text>
+        </svg>
+      </div>
+      <figcaption><b>A concordância vence.</b> Um trecho que os dois métodos colocam razoavelmente alto supera um que só um método põe em primeiro. A constante 60, do artigo original (Cormack et al., 2009), impede que a 1ª posição domine. C vence B porque os dois têm um termo 1/63, e a outra posição de C (#1, 1/61) é melhor que a de B (#2, 1/62). Os testes unitários verificam o caso relacionado: um trecho em #2 nos dois rankings (2/62) vence um em #1 em só um deles (1/61).</figcaption>
+    </figure>
+
+    <!-- ================================================================ -->
+    <h3 id="graph-search">Busca no grafo: cobertura e conexões</h3>
+    <p><code>explore_concept("saga")</code> resolve o nome para um conceito (chave exata, depois apelidos, depois sobreposição aproximada de palavras) e devolve:</p>
+    <ul>
+      <li>quais livros o indexam, ordenados por número de páginas, com os aspectos mais discutidos e as seções e arquivos de capítulo correspondentes;</li>
+      <li>seus subtópicos, links de "ver também" e os conceitos que mais coocorrem com ele, com a contagem de seções em comum;</li>
+      <li>outras correspondências próximas, como <em>orchestrated sagas</em> ou <em>Saga pattern</em>, para o agente refinar.</li>
+    </ul>
+    <p><code>find_connection(a, b)</code> faz uma busca em largura no grafo, até 4 saltos, tentando primeiro as arestas mais fortes. Para cada salto, mostra quais seções de livros indexam os dois conceitos, então cada elo da cadeia pode ser conferido. A interface desenha o conceito com seus vizinhos como um pequeno grafo; clicar num vizinho preenche uma pergunta de continuação.</p>
+
+    <!-- ================================================================ -->
+    <h3 id="structure">Busca por estrutura: a biblioteca como sistema de arquivos</h3>
+    <p>Algumas perguntas são sobre estrutura, não conteúdo: "o que o capítulo 4 cobre?", "leia o resto daquela seção", "toda menção a X neste livro". A árvore da biblioteca oferece três operações inspiradas em ferramentas conhecidas da linha de comando:</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Ferramenta</th><th>Equivale a</th><th>Faz</th></tr></thead>
+        <tbody>
+          <tr><td><code>list_dir(path)</code></td><td><code>ls</code></td><td>Lista livros, pastas de partes e arquivos de capítulo com títulos, faixas de páginas e número de linhas</td></tr>
+          <tr><td><code>read_file(path, start_line, num_lines, page)</code></td><td><code>cat -n</code></td><td>Lê linhas numeradas; <code>page=212</code> pula para o marcador <code>[page 212]</code>, e é assim que o agente lê em volta de um resultado de busca</td></tr>
+          <tr><td><code>grep(pattern, path)</code></td><td><code>grep -rn</code></td><td>Busca por regex com arquivo, linha e página de cada ocorrência, limitada a um livro ou capítulo</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Os resultados de busca trazem caminho de arquivo e página, então um padrão típico é: buscar e depois chamar <code>read_file(arquivo, page=N)</code> para ler a seção inteira em volta antes de responder.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="agent-loop">O loop do agente</h2>
+    <p>O <code>loop.py</code> conduz a conversa com o Claude. Cada volta do loop é uma chamada ao Claude.</p>
+    <ol class="steps-list">
+      <li><b>Enviar a conversa</b>O prompt de sistema (com o catálogo de livros e orientações de busca), os 8 schemas de ferramentas e o histórico completo, incluindo resultados de ferramentas anteriores, vão ao Claude numa única requisição em streaming.</li>
+      <li><b>Receber o turno em streaming</b>Conforme os eventos chegam, resumos de raciocínio, texto da resposta e inícios de chamadas de ferramenta são repassados aos callbacks, e é assim que o navegador os vê ao vivo.</li>
+      <li><b>Ver por que parou</b><code>tool_use</code> significa rodar ferramentas; <code>end_turn</code> significa que aquela é a resposta; <code>refusal</code> encerra; <code>pause_turn</code> significa continuar. <code>max_tokens</code> durante uma chamada de ferramenta gera um erro, em vez de rodar uma entrada cortada.</li>
+      <li><b>Rodar as ferramentas</b>Cada chamada pedida é validada contra seu schema, passa pelos interceptadores e roda numa thread separada. Chamadas do mesmo turno rodam em paralelo. Falhas viram resultados <code>is_error</code> que o Claude lê e aos quais reage, por exemplo tentando outra ferramenta.</li>
+      <li><b>Anexar e repetir</b>O turno do Claude é anexado sem alterações, seguido de todos os resultados de ferramentas numa única mensagem, e o loop volta ao passo 1.</li>
+    </ol>
+    <div class="note"><b>Duas redes de segurança.</b> Depois de 16 chamadas ao Claude, o loop adiciona uma mensagem de sistema dizendo "responda agora com o que tem" e desativa as ferramentas numa última chamada. Se uma execução falha ou o navegador desconecta no meio, o histórico da conversa volta ao estado anterior à pergunta, então nunca fica uma chamada de ferramenta sem seu resultado.</div>
+
+    <!-- ================================================================ -->
+    <h2 id="trace">Uma pergunta, passo a passo</h2>
+    <p>Esta é uma execução real deste projeto, feita pelo terminal (em inglês): <em>"Quais livros tratam de bounded contexts, e como o Learning DDD e o Building Microservices diferem no uso da ideia?"</em></p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 560" role="img" aria-label="Sequência de uma execução real: quatro chamadas ao Claude e seis chamadas de ferramenta. A chamada 1 pede uma consulta ao grafo e duas buscas por palavra-chave em paralelo. A chamada 2 pede mais uma busca por palavra-chave. A chamada 3 pede a leitura de um arquivo na página 88 e uma busca por palavra-chave. A chamada 4 escreve a resposta. Cada chamada seguinte lê mais do prompt a partir do cache. Total de 26,5 segundos e 19 centavos de dólar.">
+          <defs><marker id="m-sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="bx" x="30" y="14" width="120" height="34" rx="7"/><text class="ttl" x="90" y="36" text-anchor="middle">Navegador / CLI</text>
+          <rect class="ac" x="230" y="14" width="140" height="34" rx="7"/><text class="ttl" x="300" y="36" text-anchor="middle">Loop do agente</text>
+          <rect class="bx" x="490" y="14" width="140" height="34" rx="7"/><text class="ttl" x="560" y="36" text-anchor="middle">Claude</text>
+          <rect class="bx" x="760" y="14" width="140" height="34" rx="7"/><text class="ttl" x="830" y="36" text-anchor="middle">Ferramentas</text>
+          <line class="life" x1="90" y1="48" x2="90" y2="545"/>
+          <line class="life" x1="300" y1="48" x2="300" y2="545"/>
+          <line class="life" x1="560" y1="48" x2="560" y2="545"/>
+          <line class="life" x1="830" y1="48" x2="830" y2="545"/>
+
+          <line class="ar" x1="90" y1="80" x2="295" y2="80" marker-end="url(#m-sq)"/><text class="lbl" x="195" y="73" text-anchor="middle">pergunta</text>
+
+          <line class="ar" x1="300" y1="112" x2="555" y2="112" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="105" text-anchor="middle">chamada 1 · sistema + tools + pergunta</text>
+          <line class="ar" x1="560" y1="138" x2="305" y2="138" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="154" text-anchor="middle">3 ferramentas pedidas · 260 tokens · 2,4 s</text>
+          <line class="ar" x1="300" y1="176" x2="825" y2="176" marker-end="url(#m-sq)"/><text class="lbl t-gr" x="680" y="169" text-anchor="middle">explore_concept ‖ keyword_search ×2 (em paralelo)</text>
+          <line class="ard" x1="830" y1="198" x2="305" y2="198" marker-end="url(#m-sq)"/><text class="lbl" x="700" y="213" text-anchor="middle">resultados em 1–3 ms</text>
+
+          <line class="ar" x1="300" y1="240" x2="555" y2="240" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="233" text-anchor="middle">chamada 2 · 3.722 tokens do cache</text>
+          <line class="ar" x1="560" y1="264" x2="305" y2="264" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="280" text-anchor="middle">1 ferramenta · 1,7 s</text>
+          <line class="ar" x1="300" y1="298" x2="825" y2="298" marker-end="url(#m-sq)"/><text class="lbl t-kw" x="680" y="291" text-anchor="middle">keyword_search (só em Learning DDD)</text>
+          <line class="ard" x1="830" y1="318" x2="305" y2="318" marker-end="url(#m-sq)"/>
+
+          <line class="ar" x1="300" y1="356" x2="555" y2="356" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="349" text-anchor="middle">chamada 3 · 15.044 do cache</text>
+          <line class="ar" x1="560" y1="380" x2="305" y2="380" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="396" text-anchor="middle">2 ferramentas · 2,7 s</text>
+          <line class="ar" x1="300" y1="414" x2="825" y2="414" marker-end="url(#m-sq)"/><text class="lbl t-st" x="680" y="407" text-anchor="middle">read_file (página 88) ‖ keyword_search</text>
+          <line class="ard" x1="830" y1="434" x2="305" y2="434" marker-end="url(#m-sq)"/>
+
+          <line class="ar" x1="300" y1="470" x2="555" y2="470" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="463" text-anchor="middle">chamada 4 · 18.882 do cache</text>
+          <line class="ar" x1="560" y1="494" x2="305" y2="494" marker-end="url(#m-sq)"/><text class="lbl" x="430" y="510" text-anchor="middle">resposta · 2.313 tokens · 19,7 s</text>
+          <line class="ar" x1="300" y1="530" x2="95" y2="530" marker-end="url(#m-sq)"/><text class="lbl" x="195" y="523" text-anchor="middle">resposta, fontes, US$ 0,19</text>
+
+          <line x1="160" y1="100" x2="160" y2="500" stroke="var(--accent)" stroke-width="2" stroke-opacity=".5"/>
+          <text class="lbl t-ac" x="152" y="300" text-anchor="middle" transform="rotate(-90 152 300)">cada passo enviado ao vivo como evento</text>
+        </svg>
+      </div>
+      <figcaption><b>4 chamadas ao Claude, 6 chamadas de ferramenta, 26,5 segundos, US$ 0,19.</b> O Claude começou amplo (cobertura no grafo mais busca por palavra-chave em dois livros), estreitou para um livro e então leu uma página específica antes de escrever. A contagem crescente de leitura do cache é o cache de prompt em ação: cada chamada reenvia a conversa, mas a parte já vista é lida do cache a um vigésimo do preço normal de entrada.</figcaption>
+    </figure>
+
+    <p>A resposta listou os dez livros que indexam o conceito, ordenados por número de páginas. Em seguida comparou os dois livros em detalhe, com uma tabela e mais de uma dúzia de citações de página como <em>[Learning Domain-Driven Design, p. 69]</em>, e terminou com os dois pontos em que os livros concordam. Na interface, cada citação é um link que abre o PDF naquela página.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="callbacks">O padrão de callbacks</h2>
+    <p>O loop não tem código para o navegador, o terminal, arquivos de log ou cobrança. A cada passo ele chama um <strong>hook</strong> com nome em cada callback registrado. Adicionar um recurso significa escrever um callback, e o loop em si não muda.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 350" role="img" aria-label="O loop dispara hooks em ordem: início da execução, início da chamada ao LLM, deltas de raciocínio e texto, fim da chamada, antes da ferramenta, chamada de ferramenta, resultado da ferramenta, fim da execução. O CallbackManager repassa cada hook a três grupos de callbacks: observadores que transmitem, imprimem ou gravam; extensores que adicionam uso e fontes ao resultado; e interceptadores que podem reescrever ou vetar uma chamada de ferramenta antes que ela rode.">
+          <defs><marker id="m-cb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="bx2" x="160" y="46" width="640" height="34" rx="6"/>
+          <text class="lbl" x="300" y="98" text-anchor="middle">repete a cada chamada ao Claude</text>
+          <line x1="40" y1="63" x2="960" y2="63" stroke="var(--fg-2)" stroke-width="1.6"/>
+          <circle cx="60" cy="63" r="5" class="acf"/><text class="mono" x="60" y="32" text-anchor="middle" fill="currentColor">on_run_start</text>
+          <circle cx="190" cy="63" r="5" class="acf"/><text class="mono" x="190" y="20" text-anchor="middle" fill="currentColor">on_llm_start</text>
+          <circle cx="320" cy="63" r="5" class="acf"/><text class="mono" x="320" y="32" text-anchor="middle" fill="currentColor">on_thinking/text_delta</text>
+          <circle cx="440" cy="63" r="5" class="acf"/><text class="mono" x="440" y="20" text-anchor="middle" fill="currentColor">on_llm_end</text>
+          <circle cx="545" cy="63" r="6" fill="var(--bad)"/><text class="mono t-bad" x="545" y="32" text-anchor="middle">before_tool</text>
+          <circle cx="650" cy="63" r="5" class="acf"/><text class="mono" x="650" y="20" text-anchor="middle" fill="currentColor">on_tool_call</text>
+          <circle cx="765" cy="63" r="5" class="acf"/><text class="mono" x="765" y="32" text-anchor="middle" fill="currentColor">on_tool_result</text>
+          <circle cx="910" cy="63" r="5" class="acf"/><text class="mono" x="910" y="20" text-anchor="middle" fill="currentColor">on_run_end</text>
+
+          <rect class="ac" x="370" y="128" width="260" height="42" rx="8"/>
+          <text class="ttl" x="500" y="154" text-anchor="middle">CallbackManager.emit(hook, …)</text>
+          <line class="ar" x1="500" y1="104" x2="500" y2="123" marker-end="url(#m-cb)"/>
+
+          <rect class="grp" x="20" y="210" width="300" height="124" rx="10"/>
+          <text class="cap" x="36" y="232">OBSERVAR</text>
+          <text class="mono" x="36" y="256" fill="currentColor">StreamingCallback</text><text class="lbl" x="304" y="256" text-anchor="end">→ navegador (SSE)</text>
+          <text class="mono" x="36" y="280" fill="currentColor">ConsoleCallback</text><text class="lbl" x="304" y="280" text-anchor="end">→ terminal</text>
+          <text class="mono" x="36" y="304" fill="currentColor">TraceRecorder</text><text class="lbl" x="304" y="304" text-anchor="end">→ data/traces/*.jsonl</text>
+
+          <rect class="grp" x="350" y="210" width="300" height="124" rx="10"/>
+          <text class="cap" x="366" y="232">ESTENDER</text>
+          <text class="mono" x="366" y="256" fill="currentColor">UsageTracker</text><text class="lbl" x="634" y="256" text-anchor="end">tokens, cache, US$</text>
+          <text class="mono" x="366" y="280" fill="currentColor">CitationCollector</text><text class="lbl" x="634" y="280" text-anchor="end">fontes consultadas</text>
+          <text class="lbl" x="366" y="310">ambos gravam em result.extras</text>
+
+          <rect class="grp" x="680" y="210" width="300" height="124" rx="10"/>
+          <text class="cap" x="696" y="232">INTERCEPTAR</text>
+          <text class="mono" x="696" y="256" fill="currentColor">ResultLimitGuard</text><text class="lbl" x="964" y="256" text-anchor="end">limita k, linhas</text>
+          <text class="lbl" x="696" y="282">before_tool pode reescrever argumentos</text>
+          <text class="lbl" x="696" y="298">ou lançar um erro para vetar a chamada</text>
+
+          <line class="ar" x1="440" y1="170" x2="190" y2="205" marker-end="url(#m-cb)"/>
+          <line class="ar" x1="500" y1="170" x2="500" y2="205" marker-end="url(#m-cb)"/>
+          <line class="ar" x1="560" y1="170" x2="810" y2="205" marker-end="url(#m-cb)"/>
+          <path class="ard" d="M950,210 V112 H545 V80" />
+          <polygon class="ah" points="540,82 550,82 545,72"/>
+          <text class="lbl t-bad" x="760" y="106" text-anchor="middle">altera a chamada</text>
+        </svg>
+      </div>
+      <figcaption><b>Observar, estender, interceptar.</b> A maioria dos callbacks só observa. Os extensores anexam dados ao resultado final. Os interceptadores rodam em <code>before_tool</code> e podem alterar ou bloquear uma chamada. Os callbacks rodam na ordem de registro, então os que contribuem vêm antes dos que emitem, e um observador que lança exceção é registrado em log e ignorado, sem quebrar a execução. Uma exceção em <code>before_tool</code> é diferente: ela se propaga, e é isso que torna o veto possível.</figcaption>
+    </figure>
+
+    <p>Escrever um recurso novo, por exemplo um orçamento rígido, leva uma dúzia de linhas:</p>
+<pre><span class="k">class</span> BudgetGuard(AgentCallback):
+    <span class="c">"""Veta novas buscas depois que a execução fez 12 chamadas de ferramenta."""</span>
+    <span class="k">def</span> __init__(self, max_calls=12):
+        self.calls, self.max_calls = 0, max_calls
+
+    <span class="k">async def</span> before_tool(self, call):
+        self.calls += 1
+        <span class="k">if</span> self.calls &gt; self.max_calls:
+            <span class="k">raise</span> RuntimeError(<span class="c">"orçamento de buscas esgotado; responda com o que tem"</span>)
+
+<span class="c"># registre em agent/runner.py → default_callbacks()</span>
+default_callbacks(BudgetGuard(), ...)   <span class="c"># o erro volta ao Claude como resultado de ferramenta</span></pre>
+
+    <!-- ================================================================ -->
+    <h2 id="streaming">Streaming de cada passo para a interface</h2>
+    <p><code>POST /api/chat</code> devolve um fluxo <strong>Server-Sent Events</strong>, uma resposta HTTP de longa duração feita de linhas <code>data: {json}</code>. Dentro do servidor, o <code>StreamingCallback</code> transforma cada hook num evento JSON numa fila, e a resposta esvazia essa fila. O navegador lê o fluxo com <code>fetch</code> e atualiza a página conforme cada evento chega.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Evento</th><th>Enviado quando</th><th>A interface mostra</th></tr></thead>
+        <tbody>
+          <tr><td><code>conversation</code></td><td>o fluxo abre</td><td>guarda o id da conversa para perguntas seguintes</td></tr>
+          <tr><td><code>run_start</code></td><td>a pergunta foi aceita</td><td>nada; o cabeçalho "Working…" aparece assim que a pergunta é enviada</td></tr>
+          <tr><td><code>llm_start</code></td><td>começa uma chamada ao Claude</td><td>um passo "Claude · call N" com um ponto pulsando</td></tr>
+          <tr><td><code>thinking_delta</code></td><td>chega o resumo do raciocínio</td><td>texto de raciocínio em itálico sob aquela chamada</td></tr>
+          <tr><td><code>text_delta</code></td><td>chega o texto da resposta</td><td>markdown ao vivo no card da resposta</td></tr>
+          <tr><td><code>tool_input_start</code></td><td>o Claude começa a escrever uma chamada de ferramenta</td><td>ainda nada; o card aparece no <code>tool_call</code></td></tr>
+          <tr><td><code>tool_call</code></td><td>uma ferramenta vai rodar, ou acabou de falhar na validação ou num veto</td><td>um card de ferramenta colorido pela família de busca, mostrando os argumentos</td></tr>
+          <tr><td><code>tool_result</code></td><td>a ferramenta terminou</td><td>Results (resultados ranqueados, barras de nota, grafo), What the model read (texto exato), Input (JSON)</td></tr>
+          <tr><td><code>llm_end</code></td><td>uma chamada ao Claude terminou</td><td>tokens de entrada, em cache, de saída, tempo, motivo da parada</td></tr>
+          <tr><td><code>fallback</code></td><td>uma recusa foi refeita em outro modelo</td><td>um passo "Fallback"</td></tr>
+          <tr><td><code>run_end</code></td><td>terminou</td><td>resposta final com links de citação, lista de fontes, custo total</td></tr>
+          <tr><td><code>error</code></td><td>algo falhou</td><td>um passo de erro; o histórico foi revertido</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>O servidor também guarda uma cópia compacta dos eventos de cada execução, com deltas consecutivos fundidos, para que uma conversa antiga possa ser reproduzida na interface exatamente como foi transmitida. Parar uma execução fecha o fluxo, o que cancela a tarefa no servidor.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="claude-api">Escolhas na API do Claude</h2>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Configuração</th><th>Valor</th><th>Motivo</th></tr></thead>
+        <tbody>
+          <tr><td>Modelo</td><td><code>claude-opus-5-5</code></td><td>O melhor para decidir qual busca fazer em seguida e para sintetizar entre livros</td></tr>
+          <tr><td>Raciocínio</td><td>adaptativo, <code>display: "summarized"</code></td><td>O modelo decide quanto pensar; os resumos são o que a interface mostra como raciocínio</td></tr>
+          <tr><td>Esforço</td><td><code>medium</code> (selecionável)</td><td>Menos chamadas de ferramenta, mais focadas; suba para <code>high</code> em perguntas mais difíceis</td></tr>
+          <tr><td>Streaming</td><td>sempre, <code>max_tokens</code> 32.000</td><td>Interface ao vivo; evita timeouts HTTP em respostas longas</td></tr>
+          <tr><td>Streaming das entradas de ferramenta</td><td><code>eager_input_streaming</code> em toda ferramenta</td><td>Os argumentos chegam enquanto são escritos; depois são validados contra o schema de cada ferramenta antes de rodar</td></tr>
+          <tr><td>Cache de prompt</td><td>automático, <code>cache_control</code> no nível da requisição</td><td>Prompt de sistema e lista de ferramentas são idênticos byte a byte entre requisições, então as chamadas seguintes os leem do cache</td></tr>
+          <tr><td>Fallback em recusa</td><td><code>fallbacks: "default"</code> com o beta <code>server-side-fallback-2026-07-01</code></td><td>Se o modelo recusar por política, o servidor tenta de novo num modelo alternativo na mesma chamada</td></tr>
+          <tr><td>Histórico</td><td>só acrescenta; turnos do assistente inalterados</td><td>Os blocos de raciocínio precisam voltar exatamente como chegaram; a reversão só remove turnos inteiros</td></tr>
+          <tr><td>Orçamento de ferramentas</td><td>16 chamadas ao Claude; a 17ª tem de responder, via mensagem de sistema no meio da conversa mais <code>tool_choice: none</code></td><td>Força uma resposta sem editar o histórico anterior, então o cache continua válido</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A Anthropic também oferece os <strong>Managed Agents</strong>, que hospedam o loop do lado dela. Este projeto roda seu próprio loop porque o padrão de callbacks é o ponto central: cada passo tem de passar por código local para ser transmitido, registrado e interceptado.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="safety">Segurança e robustez</h2>
+    <ul>
+      <li><strong>Argumentos de ferramenta não são confiáveis.</strong> Toda entrada é conferida contra seu schema, e campos desconhecidos são rejeitados. Números são limitados à faixa permitida.</li>
+      <li><strong>Sandbox do sistema de arquivos.</strong> Caminhos da biblioteca são resolvidos e precisam ficar dentro de <code>data/library/</code>; <code>../../etc/passwd</code> é recusado, e um teste unitário verifica isso.</li>
+      <li><strong>A rota de PDF</strong> só serve arquivos listados no catálogo, de dentro de <code>data/pdfs/</code>.</li>
+      <li><strong>As respostas renderizadas são sanitizadas</strong> com DOMPurify antes de entrar na página.</li>
+      <li><strong>Integridade do histórico.</strong> Uma execução que falha ou é cancelada é revertida, então a próxima pergunta nunca começa de uma conversa quebrada.</li>
+      <li><strong>Segredos</strong> ficam no <code>.env</code>, que, junto com <code>data/</code>, fica fora do git.</li>
+      <li><strong>Erros de ferramenta são informação.</strong> Eles voltam ao Claude como resultados de erro, e ele se adapta em vez de a execução quebrar.</li>
+    </ul>
+
+    <!-- ================================================================ -->
+    <h2 id="build-log">Como foi construído</h2>
+    <p>A ordem em que as coisas aconteceram, incluindo o que deu errado:</p>
+    <ol class="steps-list">
+      <li><b>Encontrar os dados</b>A pasta do projeto estava vazia. Os PDFs estavam num zip do Humble Bundle em Downloads: 25 livros em vez dos 30 esperados. Três escolhas foram feitas logo de início: onde ficam os PDFs, o Claude como modelo do agente e o Voyage AI para os embeddings.</li>
+      <li><b>Examinar os PDFs antes de projetar</b>Um script rápido mostrou que os 25 livros têm sumário no PDF e índice remissivo, e que os números de página podem ser lidos dos cabeçalhos correntes. Isso moldou o projeto: a busca por estrutura vem dos sumários, e o grafo vem dos índices.</li>
+      <li><b>Extração, iterada com livros reais</b>Testes em quatro livros bem diferentes revelaram marcadores errados no Head First, "capítulos" duplicados vindos das Discussion Questions, termos de índice quebrados entre linhas ("architec ture") e subtópicos genéricos poluindo o grafo. Cada um ganhou uma correção específica.</li>
+      <li><b>Módulos de busca, cada um conferido à mão</b>Toda ferramenta rodou com consultas reais antes de o agente existir. Isso revelou um atraso de 2 segundos na busca por frase entre aspas, corrigido conferindo só os trechos candidatos.</li>
+      <li><b>Loop do agente, callbacks, servidor</b>O loop foi escrito com base na documentação atual do SDK: streaming, raciocínio adaptativo, streaming antecipado de entradas com validação, cache e fallbacks.</li>
+      <li><b>Interface, testada num navegador de verdade</b>Um ambiente de teste substituiu só as respostas do Claude por um roteiro, mantendo o loop, as ferramentas e o servidor reais, e um Chrome headless fotografou a página nos layouts claro, escuro e de celular. Isso pegou uma regra de CSS que zerava a largura da página no celular, links ilegíveis no modo escuro e rótulos sobrepostos no grafo.</li>
+      <li><b>Testes unitários</b>Nove testes cobrem limpeza de texto e o tokenizador, cosseno e top-k, RRF, o divisor em trechos, a validação de entradas e o sandbox do sistema de arquivos. Um falhou e mostrou que a expectativa do teste estava errada, não o código: o caso de C antes de B mostrado na figura do RRF acima.</li>
+      <li><b>Primeira execução real</b>A pergunta sobre bounded contexts descrita acima: 4 chamadas, 6 ferramentas, US$ 0,19, com citações por página.</li>
+      <li><b>Embeddings do acervo</b>O limite do Voyage para contas sem forma de pagamento interrompeu a primeira execução completa de embeddings. O processo foi reescrito para esperar os limites de taxa e retomar a partir do cache. A execução continua em segundo plano, e o nome da chave no <code>.env</code> (<code>VOYAGER_API_KEY</code>) é aceito como apelido.</li>
+    </ol>
+
+    <!-- ================================================================ -->
+    <h2 id="decisions">Decisões de projeto e trade-offs</h2>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Decisão</th><th>Alternativa</th><th>Por que assim</th><th>Rever quando</th></tr></thead>
+        <tbody>
+          <tr><td>Vetores por força bruta em numpy</td><td>Um banco vetorial (pgvector, Qdrant…)</td><td>Exato, simples, legível; uma multiplicação sobre 12 mil linhas</td><td>Passar de algumas centenas de milhares de trechos, ou muitos usuários</td></tr>
+          <tr><td>BM25 reconstruído na inicialização</td><td>Guardar o índice em disco, ou usar SQLite FTS</td><td>Reconstrução de 1,5 s, nunca dessincroniza dos trechos, todo passo da pontuação visível</td><td>O tempo de inicialização começar a importar</td></tr>
+          <tr><td>Grafo a partir dos índices remissivos</td><td>Extração de entidades por LLM em cada trecho</td><td>Grátis, curado por especialistas, toda aresta rastreável até páginas</td><td>Documentos sem índice remissivo</td></tr>
+          <tr><td>Loop agêntico</td><td>Recuperar-e-gerar fixo</td><td>Dá conta de perguntas de cobertura, estrutura e de vários saltos</td><td>Custo ou latência por pergunta precisarem ser mínimos</td></tr>
+          <tr><td>Loop hospedado localmente</td><td>Managed Agents</td><td>O padrão de callbacks exige que cada passo passe por código local</td><td>Forem necessárias sessões longas ou sandboxes hospedados</td></tr>
+          <tr><td>Biblioteca em markdown no disco</td><td>Estrutura só num banco de dados</td><td>Agente e pessoas navegam os mesmos arquivos; <code>grep</code> simplesmente funciona</td><td>Praticamente nunca; é barato</td></tr>
+          <tr><td>Server-Sent Events</td><td>WebSockets</td><td>Um fluxo de mão única basta; HTTP simples</td><td>A interface precisar enviar mensagens no meio da execução</td></tr>
+          <tr><td>JavaScript sem build</td><td>React + bundler</td><td>Uma página, sem toolchain, bibliotecas guardadas localmente, funciona offline</td><td>A interface crescer para várias telas</td></tr>
+          <tr><td>Conversas em memória</td><td>Um banco de dados</td><td>Ferramenta local de um usuário</td><td>For preciso compartilhar ou persistir</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ================================================================ -->
+    <h2 id="code-map">Mapa do código</h2>
+<pre>src/rag/
+  config.py           <span class="c"># configurações via env/.env; nomes de modelos, tamanhos de trecho; tabela de preços</span>
+  text.py             <span class="c"># limpeza de texto de PDF, tokenizador, stemmer leve de plurais, slugs</span>
+  cli.py              <span class="c"># `rag ingest | serve | ask`</span>
+  ingest/
+    extract.py        <span class="c"># PDF → Book: parágrafos, sumário → unidades/seções, deslocamento, correção de marcadores</span>
+    library.py        <span class="c"># Book → data/library/&lt;livro&gt;/&lt;parte&gt;/NN-capitulo.md + sumários em README</span>
+    chunking.py       <span class="c"># divisor em trechos que respeita a estrutura, com sobreposição por frases</span>
+    index_terms.py    <span class="c"># leitor do índice remissivo (indentação, páginas, see/see also)</span>
+    graph_build.py    <span class="c"># conceitos, apelidos, arestas de subtópico/ver também/coocorrência</span>
+    embed.py          <span class="c"># embeddings em lote no Voyage, cache em disco, limites de taxa</span>
+    pipeline.py       <span class="c"># roda os passos 1–6, grava manifest.json</span>
+  search/
+    corpus.py         <span class="c"># carrega trechos + catálogo; resolve nomes de livros de forma aproximada</span>
+    keyword.py        <span class="c"># BM25 + índice invertido + filtro de frase + explicação por termo</span>
+    vector.py         <span class="c"># matriz normalizada, cosseno, top-k, embedding da consulta</span>
+    hybrid.py         <span class="c"># Reciprocal Rank Fusion</span>
+    graph.py          <span class="c"># resolução de conceitos, explore, menor caminho com evidências</span>
+    structure.py      <span class="c"># list_dir / read_file / grep dentro do sandbox</span>
+  agent/
+    tools.py          <span class="c"># 8 schemas + handlers + validação de entrada; ToolOutput (text, data, sources)</span>
+    loop.py           <span class="c"># o loop do agente (streaming, ferramentas em paralelo, orçamento, reversão)</span>
+    callbacks.py      <span class="c"># interface de hooks + 6 callbacks</span>
+    prompts.py        <span class="c"># prompt de sistema montado a partir do catálogo</span>
+    runner.py         <span class="c"># pilha padrão de callbacks; `ask` no terminal</span>
+  server.py           <span class="c"># rotas FastAPI, SSE, replay de conversas, servir PDFs</span>
+  web/                <span class="c"># index.html, styles.css, app.js, vendor/{marked, DOMPurify}</span>
+tests/test_core.py    <span class="c"># 9 testes unitários das partes escritas do zero</span>
+data/                 <span class="c"># pdfs/ · library/ · index/ · traces/   (fora do git)</span></pre>
+
+    <!-- ================================================================ -->
+    <h2 id="run">Como rodar</h2>
+<pre><span class="c"># configuração única</span>
+cp .env.example .env          <span class="c"># ANTHROPIC_API_KEY, VOYAGE_API_KEY</span>
+uv sync
+
+<span class="c"># construir o índice (pode repetir; os embeddings retomam do cache)</span>
+uv run rag ingest             <span class="c"># ou --no-embed para a construção local de 5 segundos</span>
+
+<span class="c"># usar</span>
+uv run rag serve              <span class="c"># http://127.0.0.1:8000</span>
+uv run rag ask "What is a saga?"   <span class="c"># o mesmo agente, com os passos impressos no terminal</span>
+uv run pytest                 <span class="c"># testes unitários</span></pre>
+    <p>Configurações opcionais: <code>RAG_CLAUDE_MODEL</code>, <code>RAG_EFFORT</code>, <code>RAG_MAX_ITERATIONS</code>, <code>RAG_VOYAGE_MODEL</code>, <code>RAG_EMBED_DIM</code>, tamanhos de trecho e <code>RAG_PDF_DIR</code> para apontar para outra pasta de PDFs. Uma pergunta típica custa entre US$ 0,10 e 0,30 com esforço médio. O trace completo de cada execução é gravado em <code>data/traces/&lt;run-id&gt;.jsonl</code>.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="limits">Limites e próximos passos</h2>
+    <div class="two">
+      <div class="card">
+        <h4>Limites conhecidos</h4>
+        <ul>
+          <li>A busca vetorial só liga depois que a execução de embeddings termina e o servidor é reiniciado.</li>
+          <li>O texto dentro de figuras e diagramas se perde; os PDFs guardam isso como imagem.</li>
+          <li>Os caminhos no grafo tendem a passar por conceitos muito comuns, como "microservices", o que deixa algumas cadeias frouxas.</li>
+          <li>As conversas vivem na memória do servidor e se perdem ao reiniciar.</li>
+          <li>Construído e testado para um usuário local.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Próximos passos naturais</h4>
+        <ul>
+          <li>Um conjunto de avaliação: 30 a 50 perguntas com páginas conhecidas, para medir se uma mudança ajuda.</li>
+          <li>Um reranker sobre os candidatos da busca híbrida.</li>
+          <li>Pesar as arestas do grafo pela especificidade, para os caminhos evitarem conceitos-hub.</li>
+          <li>Persistir as conversas (SQLite) e adicionar orçamentos por usuário como callback.</li>
+          <li>OCR para o texto das figuras, em livros cheios de diagramas como o Head First.</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="footer">Library RAG · 25 livros, 11.895 trechos, 6.214 conceitos · Claude Opus 5.5 + Voyage voyage-4 · construído em dezembro de 2026</p>
+  </main>
+</div>
+
+<script>
+  // Em telas estreitas o sumário começa recolhido.
+  (function () {
+    var toc = document.getElementById("toc");
+    var mq = window.matchMedia("(max-width: 960px)");
+    function sync() { toc.open = !mq.matches; }
+    sync();
+    if (mq.addEventListener) mq.addEventListener("change", sync);
+    toc.addEventListener("click", function (e) {
+      if (e.target.tagName === "A" && mq.matches) toc.open = false;
+    });
+  })();
+</script>
+
+</body>
+</html>

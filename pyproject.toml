@@ -1,0 +1,30 @@
+[project]
+name = "rag"
+version = "0.1.0"
+description = "Agentic RAG over a PDF library with a chat UI that shows every step"
+readme = "README.md"
+authors = [
+    { name = "Marco Antonio Gonzalez Junior", email = "m@rco.sh" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "anthropic>=2.15.0",
+    "fastapi>=0.165.0",
+    "numpy>=2.5.5",
+    "pymupdf>=2.2",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.55.0",
+    "voyageai>=0.6.0",
+]
+
+[project.scripts]
+rag = "rag:main"
+
+[build-system]
+requires = ["uv_build>=0.12.15,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

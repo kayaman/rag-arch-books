@@ -1,0 +1,704 @@
+import { marked } from "./vendor/marked.esm.js";
+import DOMPurify from "./vendor/purify.es.mjs";
+
+// ---------------------------------------------------------------------------
+// Small DOM helpers
+// ---------------------------------------------------------------------------
+const $ = (sel, el = document) => el.querySelector(sel);
+
+/** h("div", {class: "x", onclick: fn}, child, "text", ...) */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+const svgNS = "http://www.w3.org/2000/svg";
+function s(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, v);
+  for (const c of children) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+
+const fmtMs = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+const fmtNum = (n) => (n ?? 0).toLocaleString();
+const fmtUsd = (x) => `$${(x ?? 0).toFixed(x < 0.01 ? 4 : 3)}`;
+const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const FAMILIES = {
+  keyword: { label: "Keyword", desc: "BM25 over passages" },
+  vector: { label: "Vector", desc: "cosine similarity" },
+  hybrid: { label: "Hybrid", desc: "BM25 + vector, RRF" },
+  graph: { label: "Graph", desc: "concept graph from indexes" },
+  structure: { label: "Structure", desc: "library as a filesystem" },
+};
+
+// ---------------------------------------------------------------------------
+// App state
+// ---------------------------------------------------------------------------
+const state = { info: null, conversationId: null, busy: false, abort: null, bookBySlug: {}, bookByKey: [] };
+const thread = $("#thread");
+const scroller = $("#scroller");
+const input = $("#input");
+const sendBtn = $("#send");
+const expandAll = $("#expand-all");
+
+const normKey = (t) => t.toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+function bookSlugForTitle(title) {
+  const k = normKey(title);
+  const exact = state.bookByKey.find(([key]) => key === k);
+  if (exact) return exact[1];
+  const partial = state.bookByKey.find(([key]) => key.includes(k) || k.includes(key));
+  return partial ? partial[1] : null;
+}
+const pdfHref = (slug, page) => `/pdf/${encodeURIComponent(slug)}#page=${page}`;
+
+// ---------------------------------------------------------------------------
+// Markdown with clickable citations
+// ---------------------------------------------------------------------------
+const CITE_PART = /^(.+?),\s*(pp?)\.\s*(\d+)(?:\s*[-–]\s*(\d+))?$/;
+
+function linkCitations(md) {
+  return md.replace(/\[([^\[\]\n]{3,300}?)\](?!\()/g, (whole, inner) => {
+    const parts = inner.split(/\s*;\s*/);
+    const links = [];
+    for (const part of parts) {
+      const m = part.match(CITE_PART);
+      if (!m) return whole;
+      const slug = bookSlugForTitle(m[1]);
+      if (!slug) return whole;
+      const pages = m[4] ? `${m[3]}–${m[4]}` : m[3];
+      const title = state.bookBySlug[slug]?.title || m[1];
+      const short = title.length > 26 ? title.slice(0, 24).trimEnd() + "…" : title;
+      links.push(`<a class="cite" href="${pdfHref(slug, m[3])}" target="_blank" rel="noopener" title="${esc(title)}, p. ${pages}">${esc(short)} · ${pages}</a>`);
+    }
+    return links.join("");
+  });
+}
+
+function renderMarkdown(md) {
+  const html = marked.parse(linkCitations(md || ""), { gfm: true, breaks: false });
+  return DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+}
+
+// ---------------------------------------------------------------------------
+// Tool result renderers (the "Results" tab)
+// ---------------------------------------------------------------------------
+function argsSummary(name, input) {
+  const b = input.book ? ` · in ${input.book}` : "";
+  switch (name) {
+    case "keyword_search":
+    case "semantic_search":
+    case "hybrid_search":
+      return `${/["“]/.test(input.query ?? "") ? input.query : `“${input.query ?? ""}”`}${b}`;
+    case "explore_concept":
+      return `${input.concept ?? ""}${b}`;
+    case "find_connection":
+      return `${input.from_concept} → ${input.to_concept}`;
+    case "list_dir":
+      return `/${input.path || ""}`;
+    case "read_file":
+      return `${input.path}${input.page ? ` @ page ${input.page}` : input.start_line ? `:${input.start_line}` : ""}`;
+    case "grep":
+      return `/${input.pattern}/ in /${input.path || ""}`;
+    default:
+      return JSON.stringify(input);
+  }
+}
+
+function highlighter(terms) {
+  const words = (terms || []).filter((t) => t.length > 1).map(reEsc);
+  if (!words.length) return null;
+  return new RegExp(`\\b(${words.join("|")})[a-z]*`, "gi");
+}
+
+function highlightInto(el, text, rx) {
+  if (!rx) { el.textContent = text; return el; }
+  let last = 0;
+  for (const m of text.matchAll(rx)) {
+    el.append(text.slice(last, m.index), h("mark", {}, m[0]));
+    last = m.index + m[0].length;
+  }
+  el.append(text.slice(last));
+  return el;
+}
+
+function hitItem(hit, { scoreLabel, barPct, extra, rx }) {
+  const pages = hit.page_start === hit.page_end ? `p. ${hit.page_start}` : `pp. ${hit.page_start}–${hit.page_end}`;
+  const snippet = highlightInto(h("p", { class: "snippet clamped" }), hit.text, rx);
+  const more = h("button", { class: "linkish", type: "button", onclick: () => {
+    const clamped = snippet.classList.toggle("clamped");
+    more.textContent = clamped ? "Show full passage" : "Show less";
+  } }, "Show full passage");
+  return h("li", { class: "hit" },
+    h("div", { class: "hit-rank" }, `#${hit.rank}`),
+    h("div", {},
+      h("div", { class: "hit-head" },
+        h("span", { class: "hit-book" }, hit.book_title),
+        h("a", { class: "hit-pages", href: pdfHref(hit.book, hit.page_start), target: "_blank", rel: "noopener", title: "Open the PDF at this page" }, `${pages} ↗`)),
+      h("div", { class: "hit-path" }, hit.section_path.join(" › ")),
+      h("div", { class: "score" }, h("span", { class: "bar" }, h("i", { style: `width:${Math.max(3, Math.min(100, barPct))}%` })), scoreLabel, extra),
+      snippet, more));
+}
+
+const R = {};
+
+R.keyword_search = (d) => {
+  const st = d.stats;
+  const rx = highlighter(st.query_terms);
+  const max = Math.max(...d.hits.map((x) => x.score), 1e-9);
+  return h("div", {},
+    h("div", { class: "kv" },
+      h("span", {}, "terms (IDF) ", h("span", { class: "chips" }, st.query_terms.map((t) => h("span", { class: "chip fam" }, `${t} ${st.idf[t] ?? "—"}`)))),
+      st.phrases.length ? h("span", {}, "phrases ", h("b", {}, st.phrases.map((p) => `“${p}”`).join(", "))) : null,
+      h("span", {}, "matching chunks ", h("b", {}, fmtNum(st.matching_chunks))),
+      st.unknown_terms.length ? h("span", {}, "not in vocabulary ", h("b", {}, st.unknown_terms.join(", "))) : null),
+    h("ul", { class: "hits" }, d.hits.map((x) => hitItem(x, {
+      rx, barPct: (x.score / max) * 100, scoreLabel: `BM25 ${x.score.toFixed(2)}`,
+      extra: h("span", { class: "chips" }, Object.entries(x.term_scores || {}).map(([t, v]) => h("span", { class: "chip", title: "this term's BM25 contribution" }, `${t} +${v}`))),
+    })))
+  );
+};
+
+R.semantic_search = (d) => {
+  const st = d.stats;
+  const dist = st.similarity_distribution;
+  const lo = dist.median, hi = Math.max(dist.max, lo + 1e-6);
+  return h("div", {},
+    h("div", { class: "kv" },
+      h("span", {}, "model ", h("b", {}, st.model)),
+      h("span", {}, "dims ", h("b", {}, st.dimensions)),
+      h("span", {}, "vectors scanned ", h("b", {}, fmtNum(st.vectors_scanned))),
+      h("span", {}, "query tokens ", h("b", {}, st.query_tokens)),
+      h("span", {}, "cosine max/p99/median ", h("b", {}, `${dist.max} / ${dist.p99} / ${dist.median}`)),
+      h("span", { title: "first 8 of the query embedding's dimensions" }, "q[0:8] ", h("b", { class: "mono" }, `[${st.query_vector_head.join(", ")}]`))),
+    h("ul", { class: "hits" }, d.hits.map((x) => hitItem(x, {
+      barPct: ((x.score - lo) / (hi - lo)) * 100, scoreLabel: `cosine ${x.score.toFixed(4)}`,
+    })))
+  );
+};
+
+R.hybrid_search = (d) => {
+  const st = d.stats;
+  const rx = highlighter(st.bm25?.query_terms);
+  const max = Math.max(...d.hits.map((x) => x.score), 1e-9);
+  return h("div", {},
+    h("div", { class: "kv" },
+      h("span", {}, "fusion ", h("b", {}, `RRF, k=${st.rrf_k}`)),
+      h("span", {}, "candidates per ranker ", h("b", {}, st.candidate_pool)),
+      h("span", {}, "BM25 matches ", h("b", {}, fmtNum(st.bm25?.matching_chunks))),
+      st.vector ? h("span", {}, "vector model ", h("b", {}, st.vector.model)) : h("span", {}, h("b", {}, "vector index unavailable"))),
+    h("ul", { class: "hits" }, d.hits.map((x) => hitItem(x, {
+      rx, barPct: (x.score / max) * 100, scoreLabel: `RRF ${x.score.toFixed(4)}`,
+      extra: h("span", { class: "chips" },
+        h("span", { class: "chip", title: x.bm25_score != null ? `BM25 ${x.bm25_score}` : "not in BM25 top" }, `bm25 ${x.ranks.bm25 ? "#" + x.ranks.bm25 : "–"}`),
+        h("span", { class: "chip", title: x.cosine != null ? `cosine ${x.cosine}` : "not in vector top" }, `vector ${x.ranks.vector ? "#" + x.ranks.vector : "–"}`)),
+    })))
+  );
+};
+
+function graphSvg(d) {
+  // One elliptical ring; labels sit outside their node, anchored away from the centre.
+  const W = 460, H = 330, cx = W / 2, cy = H / 2, rx = 108, ry = 118;
+  const nb = [
+    ...d.neighbors.subtopic.slice(0, 5).map((n) => ({ ...n, kind: "subtopic" })),
+    ...d.neighbors.see_also.slice(0, 3).map((n) => ({ ...n, kind: "see_also" })),
+    ...d.neighbors.related.slice(0, 8).map((n) => ({ ...n, kind: "related" })),
+  ];
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "graph-svg", role: "img", "aria-label": `Concept graph around ${d.concept.name}` });
+  const color = { subtopic: "var(--f-structure)", see_also: "var(--f-vector)", related: "var(--f-graph)" };
+  const maxW = Math.max(...nb.filter((n) => n.kind === "related").map((n) => n.weight), 0.01);
+  nb.forEach((n, i) => {
+    const a = (i / nb.length) * Math.PI * 2 - Math.PI / 2;
+    n.cos = Math.cos(a); n.sin = Math.sin(a);
+    n.x = cx + n.cos * rx; n.y = cy + n.sin * ry;
+    const op = n.kind === "related" ? 0.25 + 0.75 * (n.weight / maxW) : 0.8;
+    svg.append(s("line", { x1: cx, y1: cy, x2: n.x, y2: n.y, stroke: color[n.kind], "stroke-width": 1.5, "stroke-opacity": op, "stroke-dasharray": n.kind === "see_also" ? "4 3" : null }));
+  });
+  for (const n of nb) {
+    const label = n.name.length > 20 ? n.name.slice(0, 19) + "…" : n.name;
+    const anchor = n.cos > 0.12 ? "start" : n.cos < -0.12 ? "end" : "middle";
+    const lx = n.x + n.cos * 9;
+    const ly = n.y + (anchor === "middle" ? (n.sin > 0 ? 16 : -9) : 3.5);
+    const g = s("g", { style: "cursor:pointer" },
+      s("title", {}, `${n.name} (${n.kind.replace("_", " ")}${n.kind === "related" ? `, ${n.shared_sections} shared sections, weight ${n.weight}` : ""}). Click to ask about it.`),
+      s("circle", { cx: n.x, cy: n.y, r: 3.5 + Math.min(n.books, 10) * 0.45, fill: color[n.kind] }),
+      s("text", { x: lx, y: ly, "text-anchor": anchor, "font-size": 10 }, label));
+    g.addEventListener("click", () => { input.value = `What do the books say about ${n.name}?`; input.focus(); autosize(); });
+    svg.append(g);
+  }
+  svg.append(s("circle", { cx, cy, r: 12, fill: "var(--accent)" }));
+  const title = d.concept.name.length > 28 ? d.concept.name.slice(0, 27) + "…" : d.concept.name;
+  svg.append(s("text", { x: cx, y: cy + 4, "text-anchor": "middle", "font-size": 12.5, "font-weight": 700, "paint-order": "stroke", stroke: "var(--surface-2)", "stroke-width": 4, dy: 20 }, title));
+  return svg;
+}
+
+R.explore_concept = (d) => {
+  if (!d.found) return h("div", { class: "error-box" }, `No concept matches “${d.query}”.`);
+  const max = Math.max(...d.coverage.map((c) => c.n_pages), 1);
+  return h("div", {},
+    h("div", { class: "kv" },
+      h("span", {}, "concept ", h("b", {}, d.concept.name)),
+      d.concept.aliases.length ? h("span", {}, "aliases ", h("b", {}, d.concept.aliases.slice(0, 5).join(", "))) : null,
+      h("span", {}, "books ", h("b", {}, d.n_books)),
+      h("span", {}, "sections ", h("b", {}, d.n_sections)),
+      d.other_matches.length ? h("span", {}, "also matched ", h("b", {}, d.other_matches.map((m) => m.name).join(", "))) : null),
+    h("div", { class: "graph-wrap" },
+      graphSvg(d),
+      h("div", {},
+        h("div", { class: "side-label" }, "Coverage by book (indexed pages)"),
+        h("ul", { class: "coverage" }, d.coverage.slice(0, 12).map((c) => h("li", {},
+          h("div", { class: "row" },
+            h("a", { href: pdfHref(c.book, c.pages[0] || 1), target: "_blank", rel: "noopener" }, c.title),
+            h("span", { class: "bar" }, h("i", { style: `width:${(c.n_pages / max) * 100}%` })),
+            h("span", { class: "n" }, `${c.n_pages} pp`),
+            c.sections.length ? h("span", { class: "sub" }, c.sections.slice(0, 2).map((x) => `§ ${x.path.split(" > ").slice(-1)[0]} (p. ${x.page})`).join(" · ")) : null))))),
+    ),
+    h("div", { class: "kv", style: "margin-top:12px" },
+      h("span", {}, h("b", { style: "color:var(--f-structure)" }, "—"), " sub-topic"),
+      h("span", {}, h("b", { style: "color:var(--f-vector)" }, "- -"), " see also"),
+      h("span", {}, h("b", { style: "color:var(--f-graph)" }, "—"), " co-occurs in the same sections (opacity = strength)"))
+  );
+};
+
+R.find_connection = (d) => {
+  if (!d.found) return h("div", { class: "error-box" }, `No path found${d.from ? ` between ${d.from} and ${d.to}` : ""}.`);
+  const chain = [h("span", { class: "node-chip" }, d.hops[0]?.from ?? d.from)];
+  for (const hop of d.hops) chain.push(h("span", { class: "edge-label" }, `— ${hop.edge.replace("_", " ")} →`), h("span", { class: "node-chip" }, hop.to));
+  return h("div", {},
+    h("div", { class: "path-chain" }, chain),
+    h("ul", { class: "coverage" }, d.hops.map((hop) => h("li", {},
+      h("div", {}, h("b", {}, `${hop.from} → ${hop.to}`), h("span", { class: "edge-label" }, `  ${hop.edge}, weight ${hop.weight}`)),
+      hop.evidence.map((e) => h("div", { class: "hit-path" }, `${e.book} › ${e.path} (p. ${e.page})`))))));
+};
+
+R.list_dir = (d) => h("ul", { class: "tree" }, d.entries.map((e) => h("li", {},
+  h("span", {}, e.type === "dir" ? `📁 ${e.name}` : `📄 ${e.name}`),
+  h("span", { class: "meta" }, e.type === "dir" ? `${e.files} files` : `${e.title ?? ""}${e.pages ? ` · pp. ${e.pages}` : ""} · ${e.lines} lines`))));
+
+R.read_file = (d) => h("div", {},
+  h("div", { class: "kv" }, h("span", {}, "file ", h("b", { class: "mono" }, d.path)), h("span", {}, "lines ", h("b", {}, `${d.start_line}–${d.end_line} of ${d.total_lines}`))),
+  h("div", { class: "code" }, d.lines.map((line, i) => h("div", { class: `ln${line.startsWith("#") ? " h" : ""}${line.startsWith("[page ") ? " pg" : ""}` },
+    h("span", {}, d.start_line + i), h("span", {}, line)))));
+
+R.grep = (d) => {
+  let rx = null;
+  try { rx = new RegExp(d.pattern, "gi"); } catch { /* invalid regex shows plain text */ }
+  return h("div", {},
+    h("div", { class: "kv" }, h("span", {}, "matches ", h("b", {}, fmtNum(d.total_matches))), h("span", {}, "files ", h("b", {}, `${d.files_matched} / ${d.files_searched}`))),
+    h("ul", { class: "hits" }, d.matches.map((m) => h("li", { class: "hit" },
+      h("div", { class: "hit-rank" }, ""),
+      h("div", {},
+        h("div", { class: "hit-path mono" }, `${m.file}:${m.line}${m.page ? ` · p. ${m.page}` : ""}`),
+        highlightInto(h("p", { class: "snippet" }), m.text, rx))))));
+};
+
+// ---------------------------------------------------------------------------
+// A Turn: one question, its trace of steps, and the answer
+// ---------------------------------------------------------------------------
+class Turn {
+  constructor(question, { live = true } = {}) {
+    this.live = live;
+    this.llm = {};
+    this.tools = {};
+    this.families = [];
+    this.text = {};       // iteration -> streamed text
+    this.lastIteration = 0;
+    this.started = performance.now();
+    this.cost = 0;
+
+    this.summaryLabel = h("span", { class: "label" }, live ? "Working…" : "Steps");
+    this.familyBar = h("span", { class: "family-bar", "aria-hidden": "true" });
+    this.summaryMeta = h("span", { class: "meta" });
+    this.steps = h("ol", { class: "steps" });
+    this.trace = h("details", { class: "trace", open: true },
+      h("summary", {}, h("span", { class: "chev" }, "▸"), this.summaryLabel, this.familyBar, this.summaryMeta),
+      h("div", { class: "trace-body" }, this.steps));
+    this.answerBody = h("div", { class: "md" });
+    this.answerFoot = h("div", { class: "answer-foot", hidden: true });
+    this.answer = h("section", { class: "answer", "aria-live": "polite" }, this.answerBody, this.answerFoot);
+    this.answer.hidden = true;
+    this.el = h("article", { class: "turn" }, h("div", { class: "question" }, question), this.trace, this.answer);
+    thread.append(this.el);
+    this.renderPending = false;
+  }
+
+  updateSummary(extra = {}) {
+    const n = Object.keys(this.llm).length, t = Object.keys(this.tools).length;
+    const parts = [`${n} LLM call${n === 1 ? "" : "s"}`, `${t} tool call${t === 1 ? "" : "s"}`];
+    if (extra.duration_ms != null) parts.push(fmtMs(extra.duration_ms));
+    if (this.cost) parts.push(fmtUsd(this.cost));
+    this.summaryMeta.textContent = parts.join(" · ");
+  }
+
+  addStep(cls, content) {
+    const li = h("li", { class: `step ${cls}` }, h("span", { class: "step-dot" }), content);
+    this.steps.append(li);
+    return li;
+  }
+
+  handle(ev) {
+    switch (ev.type) {
+      case "llm_start": {
+        const head = h("div", { class: "llm-head" }, h("b", {}, `Claude · call ${ev.iteration}`), h("span", {}, `${ev.n_messages} messages in context`), h("span", { class: "meta" }));
+        const thinking = h("div", { class: "thinking" });
+        const narration = h("div", { class: "narration" });
+        const li = this.addStep("fam-llm running", h("div", {}, head, thinking, narration));
+        this.llm[ev.iteration] = { li, head, thinking, narration };
+        this.lastIteration = ev.iteration;
+        this.text[ev.iteration] = "";
+        break;
+      }
+      case "thinking_delta": {
+        const s = this.llm[ev.iteration];
+        if (s) s.thinking.textContent += ev.text;
+        break;
+      }
+      case "text_delta": {
+        this.text[ev.iteration] = (this.text[ev.iteration] || "") + ev.text;
+        this.showAnswer(this.text[ev.iteration], true);
+        break;
+      }
+      case "fallback": {
+        this.addStep("fam-llm", h("div", { class: "llm-head" }, h("b", {}, "Fallback"), `${ev.from_model} declined; ${ev.to_model} continued`));
+        break;
+      }
+      case "llm_end": {
+        const s = this.llm[ev.iteration];
+        if (!s) break;
+        s.li.classList.remove("running");
+        const u = ev.usage;
+        this.cost += ev.cost_usd || 0;
+        $(".meta", s.head).replaceChildren(
+          h("span", { title: "uncached input tokens" }, `in ${fmtNum(u.input_tokens)}`),
+          h("span", { title: "input tokens served from the prompt cache" }, `cached ${fmtNum(u.cache_read_input_tokens)}`),
+          h("span", {}, `out ${fmtNum(u.output_tokens)}`),
+          h("span", {}, fmtMs(ev.duration_ms)),
+          h("span", {}, `stop: ${ev.stop_reason}`));
+        if (!s.thinking.textContent.trim()) s.thinking.remove();
+        // Text in a turn that went on to call tools is narration, not the answer.
+        if (ev.stop_reason === "tool_use" && this.text[ev.iteration]) {
+          s.narration.textContent = this.text[ev.iteration];
+          this.text[ev.iteration] = "";
+          this.showAnswer("", false);
+        }
+        this.updateSummary();
+        break;
+      }
+      case "tool_input_start": {
+        // The model has started writing a tool call; the card appears on tool_call.
+        break;
+      }
+      case "tool_call": {
+        this.addTool(ev);
+        this.updateSummary();
+        break;
+      }
+      case "tool_result": {
+        this.finishTool(ev);
+        break;
+      }
+      case "run_end": {
+        this.finish(ev);
+        break;
+      }
+      case "error": {
+        this.addStep("fam-unknown", h("div", { class: "error-box" }, ev.message));
+        break;
+      }
+    }
+    if (this.live) maybeScroll();
+  }
+
+  addTool(ev) {
+    const fam = ev.family in FAMILIES ? ev.family : "unknown";
+    this.families.push(fam);
+    this.familyBar.append(h("i", { style: `background:var(--f-${fam === "unknown" ? "llm" : fam})`, title: ev.name }));
+    const status = h("span", { class: "tool-status" }, "running…");
+    const body = h("div", { class: "tool-body" }, h("div", { class: "hit-path" }, "Waiting for results…"));
+    const details = h("details", { class: "tool" },
+      h("summary", {},
+        h("span", { class: "tag" }, FAMILIES[fam]?.label ?? "Tool"),
+        h("span", { class: "tool-name" }, ev.name),
+        h("span", { class: "tool-args", title: argsSummary(ev.name, ev.input) }, argsSummary(ev.name, ev.input)),
+        status),
+      body);
+    if (expandAll.checked) details.open = true;
+    const li = this.addStep(`fam-${fam} running`, details);
+    this.tools[ev.id] = { li, details, status, body, input: ev.input, name: ev.name };
+  }
+
+  finishTool(ev) {
+    const t = this.tools[ev.id];
+    if (!t) return;
+    t.li.classList.remove("running");
+    t.status.textContent = ev.error ? `failed · ${fmtMs(ev.duration_ms)}` : `✓ ${fmtMs(ev.duration_ms)}`;
+    t.status.className = `tool-status ${ev.error ? "err" : "ok"}`;
+    const panes = [];
+    if (ev.error) {
+      panes.push(["Error", h("div", { class: "error-box" }, ev.error)]);
+    } else {
+      let visual;
+      try {
+        visual = R[ev.name] ? R[ev.name](ev.data) : null;
+      } catch (e) {
+        console.error(e);
+        visual = h("div", { class: "error-box" }, `Could not render: ${e.message}`);
+      }
+      if (visual) panes.push(["Results", visual]);
+      panes.push(["What the model read", h("pre", { class: "raw" }, ev.text)]);
+    }
+    panes.push(["Input", h("pre", { class: "raw" }, JSON.stringify(t.input, null, 2))]);
+    t.body.replaceChildren(tabs(panes));
+  }
+
+  showAnswer(md, streaming) {
+    this.answer.hidden = !md;
+    this.pendingMd = md;
+    this.pendingStreaming = streaming;
+    if (this.renderPending) return;
+    this.renderPending = true;
+    requestAnimationFrame(() => {
+      this.renderPending = false;
+      this.answerBody.innerHTML = renderMarkdown(this.pendingMd);
+      this.answerBody.classList.toggle("cursor", !!this.pendingStreaming);
+    });
+  }
+
+  finish(ev) {
+    this.summaryLabel.textContent = ev.stop_reason === "error" ? "Stopped with an error" : "Steps";
+    for (const s of Object.values(this.llm)) s.li.classList.remove("running");
+    if (ev.usage) this.cost = ev.usage.cost_usd;
+    this.updateSummary({ duration_ms: ev.duration_ms });
+    this.showAnswer(ev.answer || "", false);
+
+    const foot = [];
+    const sources = (ev.sources || []).filter((x) => x.page_start);
+    if (sources.length) {
+      const items = sources.slice(0, 60).map((x) => h("li", {},
+        h("a", { href: pdfHref(x.book, x.page_start), target: "_blank", rel: "noopener" }, `${x.book_title}, p. ${x.page_start}`),
+        x.section ? ` — ${x.section.split(" > ").slice(-1)[0]}` : "",
+        h("span", { class: "edge-label" }, `  via ${x.via.join(", ")}`)));
+      foot.push(h("details", { class: "sources" }, h("summary", {}, `${sources.length} passages consulted`), h("ul", {}, items)));
+    }
+    if (ev.usage) {
+      const u = ev.usage;
+      foot.push(h("div", { class: "usage" },
+        h("span", {}, h("b", {}, ev.model)),
+        h("span", {}, "input ", h("b", {}, fmtNum(u.input_tokens))),
+        h("span", {}, "cache read ", h("b", {}, fmtNum(u.cache_read_input_tokens))),
+        h("span", {}, "cache write ", h("b", {}, fmtNum(u.cache_creation_input_tokens))),
+        h("span", {}, "output ", h("b", {}, fmtNum(u.output_tokens))),
+        h("span", {}, "cost ", h("b", {}, fmtUsd(u.cost_usd))),
+        h("span", {}, "time ", h("b", {}, fmtMs(ev.duration_ms)))));
+    }
+    this.answerFoot.replaceChildren(...foot);
+    this.answerFoot.hidden = !foot.length;
+    if (foot.length) this.answer.hidden = false;
+  }
+}
+
+let tabSeq = 0;
+function tabs(panes) {
+  const id = `tabs${++tabSeq}`;
+  const bar = h("div", { class: "tabs", role: "tablist" });
+  const wrap = h("div", {}, bar);
+  panes.forEach(([label, content], i) => {
+    const pane = h("div", { class: "pane", role: "tabpanel", id: `${id}-${i}`, hidden: i !== 0 }, content);
+    const btn = h("button", { type: "button", role: "tab", "aria-selected": i === 0 ? "true" : "false", "aria-controls": `${id}-${i}`, onclick: () => {
+      bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", "false"));
+      wrap.querySelectorAll(".pane").forEach((p) => (p.hidden = true));
+      btn.setAttribute("aria-selected", "true");
+      pane.hidden = false;
+    } }, label);
+    bar.append(btn);
+    wrap.append(pane);
+  });
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// Scrolling, composer, conversations
+// ---------------------------------------------------------------------------
+let stickToBottom = true;
+scroller.addEventListener("scroll", () => {
+  stickToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+});
+function maybeScroll() {
+  if (stickToBottom) scroller.scrollTop = scroller.scrollHeight;
+}
+
+function autosize() {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 200) + "px";
+}
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    $("#composer").requestSubmit();
+  }
+});
+
+function setBusy(b) {
+  state.busy = b;
+  sendBtn.textContent = b ? "Stop" : "Send";
+  sendBtn.classList.toggle("btn-primary", !b);
+}
+
+$("#composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (state.busy) { state.abort?.abort(); return; }
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = "";
+  autosize();
+  $("#empty")?.remove();
+  stickToBottom = true;
+  await ask(question);
+});
+
+async function ask(question) {
+  const turn = new Turn(question);
+  maybeScroll();
+  setBusy(true);
+  state.abort = new AbortController();
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: question, conversation_id: state.conversationId, effort: $("#effort").value }),
+      signal: state.abort.signal,
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        for (const line of chunk.split("\n")) {
+          if (!line.startsWith("data: ")) continue;
+          const ev = JSON.parse(line.slice(6));
+          if (ev.type === "conversation") {
+            state.conversationId = ev.id;
+            $("#topbar-title").textContent = question;
+          } else turn.handle(ev);
+        }
+      }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") turn.handle({ type: "error", message: "Stopped." });
+    else turn.handle({ type: "error", message: err.message });
+    turn.finish({ stop_reason: "error", answer: turn.text[turn.lastIteration] || "" });
+  } finally {
+    setBusy(false);
+    loadConversations();
+  }
+}
+
+async function loadConversations() {
+  const list = await (await fetch("/api/conversations")).json();
+  $("#conv-list").replaceChildren(...list.map((c) => h("li", {},
+    h("button", { type: "button", "aria-current": c.id === state.conversationId ? "true" : "false", title: c.title, onclick: () => openConversation(c.id) }, c.title || "Untitled"))));
+}
+
+async function openConversation(id) {
+  if (state.busy) return;
+  const conv = await (await fetch(`/api/conversations/${id}`)).json();
+  state.conversationId = id;
+  if (mobile.matches) $(".app").classList.add("sidebar-hidden");
+  thread.replaceChildren();
+  $("#topbar-title").textContent = conv.title;
+  for (const run of conv.runs) {
+    const turn = new Turn(run.question, { live: false });
+    for (const ev of run.events) turn.handle(ev);
+  }
+  loadConversations();
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
+$("#new-chat").addEventListener("click", () => {
+  if (state.busy) return;
+  state.conversationId = null;
+  location.hash = "";
+  window.location.reload();
+});
+$("#toggle-sidebar").addEventListener("click", () => $(".app").classList.toggle("sidebar-hidden"));
+expandAll.addEventListener("change", () => document.querySelectorAll("details.tool").forEach((d) => (d.open = expandAll.checked)));
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+const EXAMPLES = [
+  ["What is a saga, and how do orchestrated and choreographed sagas differ?", "vector + keyword"],
+  ["Which books discuss bounded contexts, and how do their treatments differ?", "graph coverage"],
+  ["How does Conway's Law connect to microservice boundaries?", "graph path"],
+  ["Summarize chapter 3 of Learning Domain-Driven Design.", "filesystem"],
+  ["When should I use the strangler fig pattern, and what are the pitfalls?", "hybrid"],
+  ["How do architecture fitness functions work? Give examples.", "multi-book"],
+];
+
+const mobile = window.matchMedia("(max-width: 760px)");
+if (mobile.matches) $(".app").classList.add("sidebar-hidden");
+
+async function boot() {
+  const info = await (await fetch("/api/info")).json();
+  state.info = info;
+  for (const b of info.books) {
+    state.bookBySlug[b.slug] = b;
+    state.bookByKey.push([normKey(b.title), b.slug]);
+  }
+  $("#brand-sub").textContent = `${info.books.length} books · ${info.model}`;
+
+  const st = info.stats;
+  const rows = [
+    ["Books", st.books], ["Chunks", fmtNum(st.chunks)], ["BM25 terms", fmtNum(st.bm25_vocabulary)],
+    ["Vectors", st.vector_index ? `${fmtNum(st.vector_index.shape[0])} × ${st.vector_index.shape[1]}` : "not built"],
+    ["Concepts", fmtNum(st.graph.concepts)], ["Graph edges", fmtNum(st.graph.edges)],
+  ];
+  $("#stats").replaceChildren(...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
+
+  const byFam = {};
+  for (const t of info.tools) (byFam[t.family] ||= []).push(t.name);
+  $("#legend").replaceChildren(...Object.entries(FAMILIES).map(([fam, f]) => h("li", { class: `fam-${fam}` },
+    h("span", { class: "tag" }, f.label),
+    h("span", {}, f.desc, h("br"), h("span", { class: "tools" }, (byFam[fam] || []).join(", "))))));
+
+  $("#effort").replaceChildren(...info.efforts.map((e) => h("option", { value: e, selected: e === info.effort }, e)));
+  $("#examples").replaceChildren(...EXAMPLES.map(([q, tag]) => h("button", { class: "example", type: "button", onclick: () => { input.value = q; autosize(); $("#composer").requestSubmit(); } }, q, h("small", {}, tag))));
+
+  const problems = [];
+  if (!info.anthropic_key) problems.push("ANTHROPIC_API_KEY is not set: add it to .env and restart.");
+  if (!st.vector_index) problems.push(info.voyage_key ? "Vector index not built yet: run `uv run rag ingest`." : "VOYAGE_API_KEY is not set, so vector search is off (keyword, graph and filesystem search still work).");
+  if (problems.length) {
+    $("#banner").hidden = false;
+    $("#banner").replaceChildren(...problems.map((p) => h("div", {}, p)));
+  }
+  loadConversations();
+  input.focus();
+}
+
+boot().catch((e) => {
+  $("#banner").hidden = false;
+  $("#banner").textContent = `Failed to load: ${e.message}`;
+});

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Library RAG</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◧</span>
+        <div>
+          <div class="brand-name">Library RAG</div>
+          <div class="brand-sub" id="brand-sub">loading…</div>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="new-chat" type="button">New chat</button>
+
+      <nav class="conversations" aria-label="Conversations">
+        <div class="side-label">Conversations</div>
+        <ul id="conv-list"></ul>
+      </nav>
+
+      <section class="side-section">
+        <div class="side-label">Search methods</div>
+        <ul class="legend" id="legend"></ul>
+      </section>
+
+      <section class="side-section">
+        <div class="side-label">Index</div>
+        <dl class="stats" id="stats"></dl>
+      </section>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn" id="toggle-sidebar" type="button" aria-label="Toggle sidebar">☰</button>
+        <div class="topbar-title" id="topbar-title">New conversation</div>
+        <label class="toggle">
+          <input type="checkbox" id="expand-all">
+          <span>Expand all steps</span>
+        </label>
+      </header>
+
+      <div class="scroller" id="scroller">
+        <div class="thread" id="thread">
+          <section class="empty" id="empty">
+            <h1>Ask your library</h1>
+            <p>Every step is shown: Claude's reasoning, each search it runs (keyword, vector, graph, filesystem), what each search returned, and exactly what the model read.</p>
+            <div class="examples" id="examples"></div>
+          </section>
+        </div>
+      </div>
+
+      <form class="composer" id="composer">
+        <div class="banner" id="banner" hidden></div>
+        <div class="composer-box">
+          <textarea id="input" rows="1" placeholder="Ask about anything in the books…" autocomplete="off"></textarea>
+          <div class="composer-actions">
+            <label class="effort">
+              <span>Effort</span>
+              <select id="effort"></select>
+            </label>
+            <button class="btn btn-primary" id="send" type="submit">Send</button>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
