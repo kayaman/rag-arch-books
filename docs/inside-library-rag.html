@@ -29,6 +29,7 @@
   --hyb: #0f7a84;  --hyb-soft: #dbf1f2;
   --gr: #3d7a2a;   --gr-soft: #e4f1dd;
   --st: #2f61b0;   --st-soft: #e1eaf8;
+  --web: #a8326e;  --web-soft: #f8e4ee;
   --bad: #b4372f;  --bad-soft: #fbe7e4;
 }
 @media (prefers-color-scheme: dark) {
@@ -36,7 +37,7 @@
     --bg: #121614; --surface: #1a1f1d; --surface-2: #232a27; --fg: #e8ece9; --fg-2: #b1bbb5; --fg-3: #85928b;
     --line: #2d3532; --line-2: #4a5550; --accent: #7cc4ad; --accent-soft: #1d3530;
     --kw: #e9a84a; --kw-soft: #3a2c16; --vec: #b5a1f0; --vec-soft: #2c2540; --hyb: #6dcbd3; --hyb-soft: #163337;
-    --gr: #94cf7f; --gr-soft: #203220; --st: #8db3ef; --st-soft: #1c2a40; --bad: #f08a80; --bad-soft: #3a2220;
+    --gr: #94cf7f; --gr-soft: #203220; --st: #8db3ef; --st-soft: #1c2a40; --web: #ee8fbf; --web-soft: #3b1e2d; --bad: #f08a80; --bad-soft: #3a2220;
     color-scheme: dark;
   }
 }
@@ -44,7 +45,7 @@
   --bg: #121614; --surface: #1a1f1d; --surface-2: #232a27; --fg: #e8ece9; --fg-2: #b1bbb5; --fg-3: #85928b;
   --line: #2d3532; --line-2: #4a5550; --accent: #7cc4ad; --accent-soft: #1d3530;
   --kw: #e9a84a; --kw-soft: #3a2c16; --vec: #b5a1f0; --vec-soft: #2c2540; --hyb: #6dcbd3; --hyb-soft: #163337;
-  --gr: #94cf7f; --gr-soft: #203220; --st: #8db3ef; --st-soft: #1c2a40; --bad: #f08a80; --bad-soft: #3a2220;
+  --gr: #94cf7f; --gr-soft: #203220; --st: #8db3ef; --st-soft: #1c2a40; --web: #ee8fbf; --web-soft: #3b1e2d; --bad: #f08a80; --bad-soft: #3a2220;
   color-scheme: dark;
 }
 
@@ -124,6 +125,7 @@ svg.dia { display: block; width: 100%; height: auto; min-width: 760px; color: va
 .dia .hyb { fill: var(--hyb-soft); stroke: var(--hyb); stroke-width: 1.3; }
 .dia .gr { fill: var(--gr-soft); stroke: var(--gr); stroke-width: 1.3; }
 .dia .st { fill: var(--st-soft); stroke: var(--st); stroke-width: 1.3; }
+.dia .web { fill: var(--web-soft); stroke: var(--web); stroke-width: 1.3; }
 .dia .bad { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 4 3; }
 .dia .ar { stroke: var(--fg-2); stroke-width: 1.4; fill: none; }
 .dia .ard { stroke: var(--fg-2); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
@@ -132,7 +134,7 @@ svg.dia { display: block; width: 100%; height: auto; min-width: 760px; color: va
 .dia .e-st { stroke: var(--st); stroke-width: 1.8; fill: none; }
 .dia .e-vec { stroke: var(--vec); stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; }
 .dia .e-gr { stroke: var(--gr); stroke-width: 1.8; fill: none; }
-.dia .t-kw { fill: var(--kw); } .dia .t-vec { fill: var(--vec); } .dia .t-gr { fill: var(--gr); } .dia .t-st { fill: var(--st); } .dia .t-ac { fill: var(--accent); } .dia .t-bad { fill: var(--bad); }
+.dia .t-kw { fill: var(--kw); } .dia .t-vec { fill: var(--vec); } .dia .t-gr { fill: var(--gr); } .dia .t-st { fill: var(--st); } .dia .t-web { fill: var(--web); } .dia .t-ac { fill: var(--accent); } .dia .t-bad { fill: var(--bad); }
 .dia .strike { stroke: var(--bad); stroke-width: 1.4; }
 .dia .ink { fill: var(--fg-2); }
 .dia .bar-ink { fill: var(--line-2); }
@@ -152,7 +154,7 @@ pre .k { color: var(--accent); }
 .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; white-space: nowrap; vertical-align: 1px; }
 .tag.kw { color: var(--kw); background: var(--kw-soft); } .tag.vec { color: var(--vec); background: var(--vec-soft); }
 .tag.hyb { color: var(--hyb); background: var(--hyb-soft); } .tag.gr { color: var(--gr); background: var(--gr-soft); }
-.tag.st { color: var(--st); background: var(--st-soft); }
+.tag.st { color: var(--st); background: var(--st-soft); } .tag.web { color: var(--web); background: var(--web-soft); }
 .note { border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 20px 0 24px; font-size: 15.5px; }
 .note b { font-weight: 600; }
 .steps-list { counter-reset: s; list-style: none; padding: 0; }
@@ -186,18 +188,22 @@ pre .k { color: var(--accent); }
         <li><a href="#chunking">Chunking</a></li>
         <li><a href="#graph-build">Building the graph</a></li>
         <li><a href="#embedding">Embedding</a></li>
+        <li><a href="#add-book">Adding a book</a></li>
         <li class="grp">Search</li>
-        <li><a href="#search">Four ways to search</a></li>
+        <li><a href="#search">Five ways to search</a></li>
         <li><a href="#bm25">Keyword: BM25</a></li>
         <li><a href="#vector">Vector: cosine</a></li>
         <li><a href="#hybrid">Hybrid: RRF</a></li>
         <li><a href="#graph-search">Graph search</a></li>
         <li><a href="#structure">Structure search</a></li>
+        <li><a href="#web">Web search</a></li>
         <li class="grp">Runtime</li>
         <li><a href="#agent-loop">The agent loop</a></li>
         <li><a href="#trace">One question, traced</a></li>
         <li><a href="#callbacks">The callback pattern</a></li>
         <li><a href="#streaming">Streaming to the UI</a></li>
+        <li><a href="#runs">Saved runs, export, debugging</a></li>
+        <li><a href="#mcp">MCP server</a></li>
         <li><a href="#claude-api">Claude API choices</a></li>
         <li><a href="#safety">Safety and robustness</a></li>
         <li class="grp">Project</li>
@@ -213,15 +219,15 @@ pre .k { color: var(--accent); }
   <main class="prose">
     <div class="eyebrow">Project walkthrough</div>
     <h1>Inside Library RAG</h1>
-    <p class="lede">An AI research assistant over 25 software-architecture books. Ask a question in a chat window; Claude searches the books with four different methods, reads the passages it finds, and answers with page citations. The chat shows every step it took.</p>
+    <p class="lede">An AI research assistant over 26 software-architecture books. Ask a question in a chat window; Claude searches the books with four different methods (and the web, when the books don't cover something), reads the passages it finds, and answers with page citations. The chat shows every step it took. New books can be added from the chat while it runs, and the same searches are available to other AI tools through an MCP server.</p>
 
     <div class="stats" role="list">
-      <div role="listitem"><b>25</b><span>books (PDF)</span></div>
-      <div role="listitem"><b>9,167</b><span>pages</span></div>
+      <div role="listitem"><b>26</b><span>books (PDF)</span></div>
+      <div role="listitem"><b>9,183</b><span>pages</span></div>
       <div role="listitem"><b>2.8M</b><span>words of text</span></div>
-      <div role="listitem"><b>11,895</b><span>searchable chunks</span></div>
-      <div role="listitem"><b>6,214</b><span>graph concepts</span></div>
-      <div role="listitem"><b>8</b><span>agent tools</span></div>
+      <div role="listitem"><b>11,922</b><span>searchable chunks</span></div>
+      <div role="listitem"><b>6,209</b><span>graph concepts</span></div>
+      <div role="listitem"><b>10</b><span>agent tools</span></div>
     </div>
 
     <!-- ================================================================ -->
@@ -237,8 +243,8 @@ pre .k { color: var(--accent); }
           <line class="life" x1="20" y1="214" x2="980" y2="214"/>
 
           <rect class="bx" x="20" y="40" width="130" height="60" rx="8"/>
-          <text class="ttl" x="85" y="66" text-anchor="middle">25 PDFs</text>
-          <text class="lbl" x="85" y="84" text-anchor="middle">9,167 pages</text>
+          <text class="ttl" x="85" y="66" text-anchor="middle">26 PDFs</text>
+          <text class="lbl" x="85" y="84" text-anchor="middle">9,183 pages</text>
 
           <rect class="ac" x="210" y="40" width="170" height="60" rx="8"/>
           <text class="ttl" x="295" y="66" text-anchor="middle">Ingestion pipeline</text>
@@ -251,13 +257,13 @@ pre .k { color: var(--accent); }
           <text class="lbl" x="513" y="93" text-anchor="middle">markdown chapters</text>
           <rect class="kw" x="584" y="54" width="122" height="52" rx="7"/>
           <text class="ttl" x="645" y="76" text-anchor="middle">Chunks + BM25</text>
-          <text class="lbl" x="645" y="93" text-anchor="middle">11,895 passages</text>
+          <text class="lbl" x="645" y="93" text-anchor="middle">11,922 passages</text>
           <rect class="vec" x="716" y="54" width="122" height="52" rx="7"/>
           <text class="ttl" x="777" y="76" text-anchor="middle">Vectors</text>
-          <text class="lbl" x="777" y="93" text-anchor="middle">11,895 × 1,024</text>
+          <text class="lbl" x="777" y="93" text-anchor="middle">11,922 × 1,024</text>
           <rect class="gr" x="848" y="54" width="122" height="52" rx="7"/>
           <text class="ttl" x="909" y="76" text-anchor="middle">Concept graph</text>
-          <text class="lbl" x="909" y="93" text-anchor="middle">6,214 concepts</text>
+          <text class="lbl" x="909" y="93" text-anchor="middle">6,209 concepts</text>
 
           <rect class="bx2" x="210" y="146" width="170" height="50" rx="8"/>
           <text class="ttl" x="295" y="167" text-anchor="middle">Voyage AI</text>
@@ -275,9 +281,9 @@ pre .k { color: var(--accent); }
           <text class="lbl" x="85" y="288" text-anchor="middle">chat UI</text>
           <rect class="ac" x="440" y="244" width="250" height="60" rx="8"/>
           <text class="ttl" x="565" y="270" text-anchor="middle">Server + agent loop</text>
-          <text class="lbl" x="565" y="288" text-anchor="middle">FastAPI · 8 tools · callbacks</text>
+          <text class="lbl" x="565" y="288" text-anchor="middle">FastAPI · 10 tools · callbacks</text>
           <rect class="bx" x="820" y="244" width="160" height="60" rx="8"/>
-          <text class="ttl" x="900" y="270" text-anchor="middle">Claude Opus 5.5</text>
+          <text class="ttl" x="900" y="270" text-anchor="middle">Claude Sonnet 5.5</text>
           <text class="lbl" x="900" y="288" text-anchor="middle">plans, reads, answers</text>
 
           <line class="ar" x1="150" y1="262" x2="435" y2="262" marker-end="url(#m-ov)"/>
@@ -294,13 +300,13 @@ pre .k { color: var(--accent); }
           <text class="lbl" x="456" y="236">embed query</text>
         </svg>
       </div>
-      <figcaption><b>Two halves, one set of indexes.</b> The build half writes four indexes once. At question time the agent loop reads them, while Claude decides what to search for. Voyage is used twice: to embed every chunk at build time, and to embed each search query.</figcaption>
+      <figcaption><b>Two halves, one set of indexes.</b> The build half writes four indexes once. At question time the agent loop reads them, while Claude decides what to search for. Voyage is used twice: to embed every chunk at build time, and to embed each search query. A book added from the chat runs the build half again for just that book, then the server swaps in the new indexes.</figcaption>
     </figure>
 
     <!-- ================================================================ -->
     <h2 id="why-rag">Why RAG at all</h2>
     <p>A language model only knows what was in its training data. It hasn't read your particular PDFs, it can't tell you which page a claim came from, and when it doesn't know it may produce a confident answer anyway.</p>
-    <p>The obvious workaround is to paste the books into the prompt, but it doesn't scale. These 25 books hold about 2.8 million words, roughly 4 million tokens: several times the largest context window. Even when a corpus does fit, sending all of it with every question would be slow and costly.</p>
+    <p>The obvious workaround is to paste the books into the prompt, but it doesn't scale. These 26 books hold about 2.8 million words, roughly 4 million tokens: several times the largest context window. Even when a corpus does fit, sending all of it with every question would be slow and costly.</p>
     <p><strong>Retrieval-augmented generation (RAG)</strong> means searching first, then asking the model to answer only from what the search found. The model gets a few pages of relevant text instead of the whole library, and because every passage carries its source, the answer can cite its pages.</p>
 
     <figure class="fig">
@@ -323,7 +329,7 @@ pre .k { color: var(--accent); }
           <rect class="bx" x="530" y="56" width="100" height="46" rx="8"/><text x="580" y="84" text-anchor="middle">Question</text>
           <rect class="ac" x="680" y="56" width="120" height="46" rx="8"/><text class="ttl" x="740" y="84" text-anchor="middle">Search library</text>
           <rect class="bx" x="850" y="56" width="130" height="46" rx="8"/><text x="915" y="84" text-anchor="middle">LLM + passages</text>
-          <rect class="bx2" x="680" y="162" width="120" height="46" rx="8"/><text x="740" y="190" text-anchor="middle">25 books</text>
+          <rect class="bx2" x="680" y="162" width="120" height="46" rx="8"/><text x="740" y="190" text-anchor="middle">26 books</text>
           <rect class="bx" x="850" y="162" width="130" height="46" rx="8"/><text x="915" y="183" text-anchor="middle">Answer</text><text class="lbl" x="915" y="199" text-anchor="middle">with page citations</text>
           <line class="ar" x1="630" y1="79" x2="675" y2="79" marker-end="url(#m-why)"/>
           <line class="ar" x1="728" y1="102" x2="728" y2="157" marker-end="url(#m-why)"/>
@@ -447,7 +453,7 @@ pre .k { color: var(--accent); }
 
           <rect class="bx" x="170" y="110" width="560" height="60" rx="8"/>
           <text class="ttl" x="450" y="135" text-anchor="middle">server.py (FastAPI)</text>
-          <text class="mono" x="450" y="153" text-anchor="middle" fill="currentColor">POST /api/chat (SSE) · /api/info · /api/conversations · /pdf/&lt;book&gt;</text>
+          <text class="mono" x="450" y="153" text-anchor="middle" fill="currentColor">/api/chat (SSE) · /api/books · /api/jobs · /api/conversations · /pdf</text>
 
           <rect class="ac" x="170" y="200" width="370" height="60" rx="8"/>
           <text class="ttl" x="355" y="225" text-anchor="middle">Agent loop · loop.py</text>
@@ -455,14 +461,14 @@ pre .k { color: var(--accent); }
 
           <rect class="bx" x="800" y="200" width="180" height="60" rx="8"/>
           <text class="ttl" x="890" y="225" text-anchor="middle">Claude API</text>
-          <text class="lbl" x="890" y="243" text-anchor="middle">claude-opus-5-5 · streaming</text>
+          <text class="lbl" x="890" y="243" text-anchor="middle">claude-sonnet-5-5 · streaming</text>
 
           <rect class="bx" x="170" y="290" width="170" height="60" rx="8"/>
           <text class="ttl" x="255" y="315" text-anchor="middle">Callbacks</text>
-          <text class="lbl" x="255" y="333" text-anchor="middle">callbacks.py · 6 plug-ins</text>
+          <text class="lbl" x="255" y="333" text-anchor="middle">callbacks.py · 7 plug-ins</text>
           <rect class="bx" x="370" y="290" width="170" height="60" rx="8"/>
           <text class="ttl" x="455" y="315" text-anchor="middle">Toolkit</text>
-          <text class="lbl" x="455" y="333" text-anchor="middle">tools.py · 8 tools</text>
+          <text class="lbl" x="455" y="333" text-anchor="middle">tools.py · 10 tools</text>
 
           <rect class="kw" x="170" y="380" width="128" height="60" rx="8"/>
           <text class="ttl" x="234" y="405" text-anchor="middle">BM25Index</text>
@@ -493,7 +499,7 @@ pre .k { color: var(--accent); }
           <line class="ar" x1="355" y1="170" x2="355" y2="195" marker-end="url(#m-arch)"/>
           <text class="lbl" x="361" y="188">run(question)</text>
           <line class="ar" x1="540" y1="222" x2="795" y2="222" marker-end="url(#m-arch)"/>
-          <text class="lbl" x="668" y="214" text-anchor="middle">history + 8 tool schemas</text>
+          <text class="lbl" x="668" y="214" text-anchor="middle">history + 10 tool schemas</text>
           <line class="ar" x1="800" y1="242" x2="545" y2="242" marker-end="url(#m-arch)"/>
           <text class="lbl" x="668" y="257" text-anchor="middle">thinking, text, tool calls</text>
           <line class="ar" x1="255" y1="260" x2="255" y2="285" marker-end="url(#m-arch)"/>
@@ -515,7 +521,7 @@ pre .k { color: var(--accent); }
           <text class="lbl" x="763" y="402" text-anchor="middle">query</text>
         </svg>
       </div>
-      <figcaption><b>One process, two outside services.</b> Only the agent loop talks to Claude, and only the vector index talks to Voyage at question time. Everything else is local files loaded into memory when the server starts. Dashed arrows show load-time reads; solid arrows show calls made for each question.</figcaption>
+      <figcaption><b>One process, two outside services.</b> Only the agent loop talks to Claude, and only the vector index talks to Voyage at question time. Everything else is local files loaded into memory when the server starts, and reloaded in place when a book is added. The two web tools (not drawn) are the only other way out of the process; see <a href="#web">Web search</a>. Dashed arrows show load-time reads; solid arrows show calls made for each question.</figcaption>
     </figure>
 
     <div class="tbl">
@@ -523,19 +529,20 @@ pre .k { color: var(--accent); }
         <thead><tr><th>Layer</th><th>What it does</th><th>Technology</th></tr></thead>
         <tbody>
           <tr><td>Chat UI</td><td>Sends the question and renders each streamed event as a step: reasoning, tool cards with Results / What the model read / Input tabs, the answer, sources and cost</td><td>Plain HTML, CSS and JavaScript (no build step); <code>marked</code> and <code>DOMPurify</code> stored locally</td></tr>
-          <tr><td>API server</td><td>Holds conversations in memory, runs one agent per request, turns events into a Server-Sent Events stream, serves PDFs for citation links</td><td>FastAPI, Uvicorn</td></tr>
+          <tr><td>API server</td><td>Saves conversations in SQLite, runs one agent per request, turns events into a Server-Sent Events stream, runs book uploads as background jobs, exports answers, serves PDFs for citation links</td><td>FastAPI, Uvicorn, SQLite</td></tr>
           <tr><td>Agent loop</td><td>Streams each Claude turn, runs requested tools in parallel, returns results, and stops at the final answer</td><td>Anthropic Python SDK (async, beta Messages streaming)</td></tr>
-          <tr><td>Callbacks</td><td>Everything observable: UI events, terminal output, trace files, cost, citations, argument limits</td><td>Plain Python classes</td></tr>
-          <tr><td>Toolkit</td><td>Eight tools, each with a JSON schema for Claude and a Python handler; validates inputs</td><td>Python</td></tr>
-          <tr><td>Search modules</td><td>BM25, vector, graph and filesystem search over the index</td><td>numpy, Python standard library</td></tr>
-          <tr><td>Ingestion</td><td>Turns PDFs into the index files</td><td>PyMuPDF, numpy, Voyage SDK</td></tr>
+          <tr><td>Callbacks</td><td>Everything observable: UI events, terminal output, trace files, server logs, cost, citations, argument limits</td><td>Plain Python classes</td></tr>
+          <tr><td>Toolkit</td><td>Ten tools, each with a JSON schema for Claude and a Python handler; validates inputs</td><td>Python</td></tr>
+          <tr><td>Search modules</td><td>BM25, vector, graph and filesystem search over the index, plus web search</td><td>numpy, Python standard library</td></tr>
+          <tr><td>Ingestion</td><td>Turns PDFs into the index files, from the terminal or as a live job for one uploaded book</td><td>PyMuPDF, numpy, Voyage SDK</td></tr>
+          <tr><td>MCP server</td><td>Serves the same ten tools to other AI clients (a separate process)</td><td>Official <code>mcp</code> SDK, Uvicorn</td></tr>
         </tbody>
       </table>
     </div>
 
     <!-- ================================================================ -->
     <h2 id="ingestion">Ingestion pipeline</h2>
-    <p><code>uv run rag ingest</code> turns <code>data/pdfs/</code> into everything the searches need. Steps 1 to 5 run locally in about 5 seconds, using all CPU cores for extraction. Step 6 calls Voyage and is the only slow, paid-for step.</p>
+    <p><code>uv run rag ingest</code> turns <code>data/pdfs/</code> into everything the searches need. Steps 1 to 5 run locally. The first build extracts every book in parallel on all CPU cores in about 5 seconds. Each book's extraction is then cached under <code>index/books/</code>, keyed by file name, size and modification time, so a rerun or a newly added book only extracts PDFs it hasn't seen; a rerun with nothing new takes about 2 seconds. Step 6 calls Voyage and is the only paid-for step. Every step reports structured progress events, which the terminal prints and the web UI streams live (see <a href="#add-book">Adding a book</a>).</p>
 
     <figure class="fig">
       <div class="fig-scroll">
@@ -543,7 +550,7 @@ pre .k { color: var(--accent); }
           <defs><marker id="m-ing" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
           <rect class="bx2" x="20" y="116" width="100" height="56" rx="8"/>
           <text class="mono12" x="70" y="140" text-anchor="middle">data/pdfs</text>
-          <text class="lbl" x="70" y="158" text-anchor="middle">25 files</text>
+          <text class="lbl" x="70" y="158" text-anchor="middle">26 files</text>
           <rect class="ac" x="160" y="106" width="150" height="76" rx="8"/>
           <text class="ttl" x="235" y="132" text-anchor="middle">1 · Extract</text>
           <text class="mono" x="235" y="150" text-anchor="middle" fill="currentColor">extract.py</text>
@@ -563,10 +570,10 @@ pre .k { color: var(--accent); }
           <path class="ar" d="M495,144 V236 H525" marker-end="url(#m-ing)"/>
           <line class="ar" x1="615" y1="130" x2="615" y2="145" marker-end="url(#m-ing)"/>
 
-          <rect class="bx2" x="750" y="22" width="230" height="44" rx="8"/><text class="mono" x="762" y="40" fill="currentColor">data/library/</text><text class="lbl" x="762" y="57">25 folders of chapter .md files</text>
-          <rect class="bx2" x="750" y="86" width="230" height="44" rx="8"/><text class="mono" x="762" y="104" fill="currentColor">index/chunks.jsonl</text><text class="lbl" x="762" y="121">11,895 chunks with metadata</text>
-          <rect class="bx2" x="750" y="150" width="230" height="44" rx="8"/><text class="mono" x="762" y="168" fill="currentColor">index/embeddings.npy</text><text class="lbl" x="762" y="185">11,895 × 1,024 float32</text>
-          <rect class="bx2" x="750" y="214" width="230" height="44" rx="8"/><text class="mono" x="762" y="232" fill="currentColor">index/graph.json</text><text class="lbl" x="762" y="249">6,214 concepts · 29,556 edges</text>
+          <rect class="bx2" x="750" y="22" width="230" height="44" rx="8"/><text class="mono" x="762" y="40" fill="currentColor">data/library/</text><text class="lbl" x="762" y="57">26 folders of chapter .md files</text>
+          <rect class="bx2" x="750" y="86" width="230" height="44" rx="8"/><text class="mono" x="762" y="104" fill="currentColor">index/chunks.jsonl</text><text class="lbl" x="762" y="121">11,922 chunks with metadata</text>
+          <rect class="bx2" x="750" y="150" width="230" height="44" rx="8"/><text class="mono" x="762" y="168" fill="currentColor">index/embeddings.npy</text><text class="lbl" x="762" y="185">11,922 × 1,024 float32</text>
+          <rect class="bx2" x="750" y="214" width="230" height="44" rx="8"/><text class="mono" x="762" y="232" fill="currentColor">index/graph.json</text><text class="lbl" x="762" y="249">6,209 concepts · 29,555 edges</text>
           <line class="ar" x1="700" y1="44" x2="745" y2="44" marker-end="url(#m-ing)"/>
           <line class="ar" x1="700" y1="108" x2="745" y2="108" marker-end="url(#m-ing)"/>
           <line class="ar" x1="700" y1="172" x2="745" y2="172" marker-end="url(#m-ing)"/>
@@ -653,7 +660,7 @@ pre .k { color: var(--accent); }
     <h3>Step 2 · The library tree</h3>
     <p>Each unit becomes one markdown file. Parts become folders. Headings come from the outline, and <code>[page N]</code> markers let a reader or the agent jump to any PDF page. Each book also gets a <code>README.md</code> with its outline (chapters and two levels of sections), and the root gets a catalog.</p>
 <pre>data/library/
-├── README.md                                <span class="c"># catalog: 25 books, pages, chapter counts</span>
+├── README.md                                <span class="c"># catalog: 26 books, pages, chapter counts</span>
 └── learning-domain-driven-design/
     ├── README.md                            <span class="c"># outline: every chapter + section with pages</span>
     ├── 01-preface.md
@@ -725,7 +732,7 @@ Uber’s core subdomains affect its bottom line. …
         </tbody>
       </table>
     </div>
-    <p>The result is 11,895 chunks with a median of 254 words; 95% are under 316. Each one is stored as a line of JSON:</p>
+    <p>The result is 11,922 chunks with a median of 254 words; 95% are under 316. Each one is stored as a line of JSON:</p>
 <pre>{"id": "building-microservices:00318",
  "book": "building-microservices", "book_title": "Building Microservices",
  "chapter": "Chapter 6. Workflow",
@@ -790,21 +797,83 @@ Uber’s core subdomains affect its bottom line. …
       <li><b>Add edges</b>Sub-topic edges are added only when the sub-entry is itself a concept somewhere in the corpus; generic sub-entries such as "definition" or "examples" are skipped. See-also edges come straight from the index. For co-occurrence, every pair of concepts sharing at least 2 sections is scored, and each concept nominates its 24 strongest partners. Edges run both ways, so widely shared concepts can end up with more. Sections indexed with more than 80 concepts count only their 80 rarest, to limit noise.</li>
     </ol>
     <div class="formula">related(a, b) = shared_sections(a, b) / √( sections(a) × sections(b) )</div>
-    <p>The score is a cosine over section sets. Two concepts that always appear together score near 1. A pair where one concept is everywhere (like "microservices") and the other is rare scores low, which keeps common concepts from linking to everything. The final graph has <strong>6,214 concepts, 29,556 edges and 595 aliases</strong>.</p>
+    <p>The score is a cosine over section sets. Two concepts that always appear together score near 1. A pair where one concept is everywhere (like "microservices") and the other is rare scores low, which keeps common concepts from linking to everything. The final graph has <strong>6,209 concepts, 29,555 edges and 595 aliases</strong>.</p>
 
     <!-- ================================================================ -->
     <h2 id="embedding">Step 6 · Embedding</h2>
     <p>Each chunk's text, with its <code>Book &gt; Chapter &gt; Section</code> breadcrumb in front, is sent to Voyage's <code>voyage-4</code> model with <code>input_type="document"</code>, and a 1,024-number vector comes back. Questions are embedded later with <code>input_type="query"</code>. Voyage tunes the two input types differently so that short questions match longer passages better.</p>
     <ul>
-      <li><strong>Batched:</strong> up to 96 chunks per request.</li>
-      <li><strong>Cached and resumable:</strong> each vector is stored under a hash of model, dimension and text in <code>embedding_cache/</code>. Rerunning only embeds what's new or changed, and an interrupted run picks up where it stopped.</li>
-      <li><strong>Rate-limit aware:</strong> a Voyage account without a payment method is capped at 3 requests and 10,000 tokens per minute. The embedder then shrinks its batches and waits instead of crashing. The text to embed is about 2.9 million words (roughly 4 million tokens), which takes hours at that cap and minutes without it; Voyage's free token allowance covers it either way.</li>
+      <li><strong>Batched:</strong> up to 128 chunks per request, and under a per-request token cap, so one oversized batch can't fail.</li>
+      <li><strong>Concurrent:</strong> six requests in flight at once (asyncio with a semaphore). On a paid Voyage account the whole corpus, about 4 million tokens, embeds in a few minutes.</li>
+      <li><strong>Retried:</strong> rate limits, server errors, timeouts and dropped connections are retried with exponential backoff and jitter. Anything else, such as a bad key, fails at once.</li>
+      <li><strong>Cached and resumable:</strong> each vector is stored under a hash of model, dimension and text in <code>embedding_cache/</code> as soon as its batch returns. Rerunning only embeds what's new or changed, and an interrupted run picks up where it stopped. Adding one book embeds only that book's chunks.</li>
+      <li><strong>One writer:</strong> the cache is locked for the whole run. Two ingest runs started at the same time once interleaved their rows and left 106 duplicate entries; now the second run stops with a clear error.</li>
     </ul>
-    <p>The output is <code>embeddings.npy</code>, a matrix of 11,895 rows by 1,024 columns of 32-bit floats (about 49 MB), whose row order matches <code>chunks.jsonl</code>.</p>
+    <p>The output is <code>embeddings.npy</code>, a matrix of 11,922 rows by 1,024 columns of 32-bit floats (about 49 MB), whose row order matches <code>chunks.jsonl</code>.</p>
 
     <!-- ================================================================ -->
-    <h2 id="search">Four ways to search</h2>
-    <p>No single search method handles every kind of question. The agent gets eight tools in four families plus a combination, each good at a different kind of question.</p>
+    <h2 id="add-book">Adding a book while it runs</h2>
+    <p>The library doesn't need a terminal to grow. Drop a PDF on the chat (or click <b>Add a book…</b>) and the server runs the ingestion pipeline for it in the background, while a card in the chat shows each step as it happens: a page-by-page progress bar during extraction, the outline it found, sample index entries, the chapter files written, a sample chunk, the concepts the book added to the graph, and an embedding progress bar. When it finishes, the new book is searchable without a restart.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 290" role="img" aria-label="Adding a book. The browser uploads the PDF to POST /api/books. The server starts a job in a background thread, which runs nine steps: validate, save, extract, index terms, library, chunk, graph, embed, reload. Each step emits progress events, which are kept on the job and streamed back to the browser over SSE, replaying past events first. The final reload step swaps the server's search indexes in place.">
+          <defs><marker id="m-add" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="bx" x="20" y="20" width="170" height="60" rx="8"/>
+          <text class="ttl" x="105" y="45" text-anchor="middle">Browser</text>
+          <text class="lbl" x="105" y="63" text-anchor="middle">drop a PDF · progress card</text>
+          <rect class="bx" x="330" y="20" width="200" height="60" rx="8"/>
+          <text class="ttl" x="430" y="45" text-anchor="middle">server.py</text>
+          <text class="mono" x="430" y="63" text-anchor="middle" fill="currentColor">POST /api/books</text>
+          <rect class="ac" x="670" y="20" width="310" height="60" rx="8"/>
+          <text class="ttl" x="825" y="45" text-anchor="middle">JobManager · background thread</text>
+          <text class="lbl" x="825" y="63" text-anchor="middle">one book at a time · pipeline.run(focus=new PDF)</text>
+          <line class="ar" x1="190" y1="42" x2="325" y2="42" marker-end="url(#m-add)"/>
+          <text class="lbl" x="258" y="35" text-anchor="middle">PDF bytes (% sent)</text>
+          <line class="ar" x1="530" y1="50" x2="665" y2="50" marker-end="url(#m-add)"/>
+          <text class="lbl" x="598" y="43" text-anchor="middle">start job</text>
+          <line class="ar" x1="825" y1="80" x2="825" y2="111" marker-end="url(#m-add)"/>
+
+          <rect class="grp" x="12" y="114" width="976" height="66" rx="10"/>
+          <rect class="bx" x="20" y="124" width="100" height="46" rx="7"/><text class="ttl" x="70" y="143" text-anchor="middle">validate</text><text class="lbl" x="70" y="159" text-anchor="middle">readable? text?</text>
+          <rect class="bx" x="127" y="124" width="100" height="46" rx="7"/><text class="ttl" x="177" y="143" text-anchor="middle">save</text><text class="lbl" x="177" y="159" text-anchor="middle">not a duplicate</text>
+          <rect class="ac" x="235" y="124" width="100" height="46" rx="7"/><text class="ttl" x="285" y="143" text-anchor="middle">extract</text><text class="lbl" x="285" y="159" text-anchor="middle">pages ▸ %</text>
+          <rect class="gr" x="342" y="124" width="100" height="46" rx="7"/><text class="ttl" x="392" y="143" text-anchor="middle">index terms</text><text class="lbl" x="392" y="159" text-anchor="middle">sample entries</text>
+          <rect class="st" x="450" y="124" width="100" height="46" rx="7"/><text class="ttl" x="500" y="143" text-anchor="middle">library</text><text class="lbl" x="500" y="159" text-anchor="middle">chapter files</text>
+          <rect class="kw" x="557" y="124" width="100" height="46" rx="7"/><text class="ttl" x="607" y="143" text-anchor="middle">chunk</text><text class="lbl" x="607" y="159" text-anchor="middle">sample chunk</text>
+          <rect class="gr" x="665" y="124" width="100" height="46" rx="7"/><text class="ttl" x="715" y="143" text-anchor="middle">graph</text><text class="lbl" x="715" y="159" text-anchor="middle">new concepts</text>
+          <rect class="vec" x="772" y="124" width="100" height="46" rx="7"/><text class="ttl" x="822" y="143" text-anchor="middle">embed</text><text class="lbl" x="822" y="159" text-anchor="middle">batches ▸ %</text>
+          <rect class="ac" x="880" y="124" width="100" height="46" rx="7"/><text class="ttl" x="930" y="143" text-anchor="middle">reload</text><text class="lbl" x="930" y="159" text-anchor="middle">hot swap</text>
+
+          <rect class="bx2" x="330" y="214" width="200" height="56" rx="8"/>
+          <text class="mono12" x="430" y="238" text-anchor="middle" fill="currentColor">job.events</text>
+          <text class="lbl" x="430" y="256" text-anchor="middle">every event kept, for replay</text>
+          <line class="ar" x1="430" y1="180" x2="430" y2="209" marker-end="url(#m-add)"/>
+          <text class="lbl" x="438" y="200">step · progress · log</text>
+          <path class="ar" d="M330,242 H105 V85" marker-end="url(#m-add)"/>
+          <text class="lbl" x="218" y="234" text-anchor="middle">SSE: past events, then live</text>
+          <text class="mono" x="218" y="262" text-anchor="middle" fill="currentColor">/api/jobs/&lt;id&gt;/events</text>
+
+          <rect class="ac" x="760" y="214" width="220" height="56" rx="8"/>
+          <text class="ttl" x="870" y="238" text-anchor="middle">Toolkit swapped in place</text>
+          <text class="lbl" x="870" y="256" text-anchor="middle">the next question sees the book</text>
+          <line class="ar" x1="930" y1="170" x2="930" y2="209" marker-end="url(#m-add)"/>
+        </svg>
+      </div>
+      <figcaption><b>The same pipeline, one book in focus.</b> The job runs <code>pipeline.run</code>, the same code as <code>rag ingest</code>, with a <code>focus</code> on the new PDF, so each step adds details about that book to its event. Every event is also kept on the job, so a page that reloads mid-run replays what it missed and then continues live.</figcaption>
+    </figure>
+
+    <ul>
+      <li><strong>Only the new book is expensive.</strong> The other books come from the extraction cache, and the embedding cache already holds their vectors, so only the new book's chunks go to Voyage. The corpus-wide steps (chunks, graph, manifest) are rebuilt in a few seconds. A small test book was searchable 4.7 seconds after the upload finished.</li>
+      <li><strong>Progress events are plain dicts.</strong> <code>progress.py</code> wraps each step in a context manager that emits <code>running</code>, then <code>done</code>, <code>skipped</code> or <code>error</code> with a duration and a <code>detail</code> object. The terminal prints them; the server forwards them to the browser from the job thread with <code>loop.call_soon_threadsafe</code>.</li>
+      <li><strong>Hot swap.</strong> The last step loads a fresh Toolkit (BM25, vectors, graph, library) and replaces the server's reference to it. A question already running keeps the old one until it finishes.</li>
+      <li><strong>Failures leave a clean library.</strong> A PDF that fails validation, extraction or index parsing is deleted again, because an unreadable file would break every later rebuild. If a later step fails, for example embedding with no network, the book stays, the indexes are reloaded, and the error says to finish with <code>rag ingest</code>.</li>
+      <li><strong>Checks before anything is written:</strong> 250 MB limit, a PDF signature, no password, at least one page, a real text layer (scanned books need OCR, which isn't supported), and no identical file already in the library.</li>
+    </ul>
+
+    <!-- ================================================================ -->
+    <h2 id="search">Five ways to search</h2>
+    <p>No single search method handles every kind of question. The agent gets ten tools: eight over the library, in four families plus a combination, and two for the web, for what the books can't answer.</p>
     <div class="tbl">
       <table>
         <thead><tr><th>Family</th><th>Tools</th><th>Finds things by</th><th>Wins on</th><th>Misses</th></tr></thead>
@@ -814,6 +883,7 @@ Uber’s core subdomains affect its bottom line. …
           <tr><td><span class="tag hyb">Hybrid</span></td><td><code>hybrid_search</code></td><td>both, fused by rank</td><td>a safe first search</td><td>structure and coverage questions</td></tr>
           <tr><td><span class="tag gr">Graph</span></td><td><code>explore_concept</code><br><code>find_connection</code></td><td>the indexers' concept map</td><td>"which books cover X", "how does X relate to Y"</td><td>the actual text (it points to sections)</td></tr>
           <tr><td><span class="tag st">Structure</span></td><td><code>list_dir</code><br><code>read_file</code><br><code>grep</code></td><td>the books' own organization</td><td>"summarize chapter 3", reading around a hit</td><td>finding things when you don't know where they are</td></tr>
+          <tr><td><span class="tag web">Web</span></td><td><code>web_search</code><br><code>fetch_url</code></td><td>a search engine, then the pages themselves</td><td>recent releases, tools and anything newer than the books</td><td>trust: web text is labelled untrusted</td></tr>
         </tbody>
       </table>
     </div>
@@ -824,7 +894,7 @@ Uber’s core subdomains affect its bottom line. …
     <div class="formula">score(chunk, query) = Σ over query terms t of
     IDF(t) · tf · (k1 + 1) / ( tf + k1 · (1 − b + b · |chunk| / avg_len) )
 
-IDF(t) = ln( 1 + (N − df + 0.5) / (df + 0.5) )        k1 = 1.4,  b = 0.75,  N = 11,895</div>
+IDF(t) = ln( 1 + (N − df + 0.5) / (df + 0.5) )        k1 = 1.4,  b = 0.75,  N = 11,922</div>
     <ul>
       <li><strong>IDF</strong> (inverse document frequency) makes rare words count more. "compensating" appears in few chunks, so it outweighs "transaction".</li>
       <li><strong>tf saturation</strong> (k1) means the tenth mention of a word adds much less than the second.</li>
@@ -886,7 +956,7 @@ IDF(t) = ln( 1 + (N − df + 0.5) / (df + 0.5) )        k1 = 1.4,  b = 0.75,  N 
 
     <!-- ================================================================ -->
     <h3 id="vector">Vector search: a matrix and a dot product</h3>
-    <p>There is no vector database. With 11,895 vectors a brute-force scan is one matrix–vector multiplication, which numpy does almost instantly. It's also <em>exact</em>: approximate-nearest-neighbour indexes trade some accuracy for speed, a trade only worth making at millions of vectors.</p>
+    <p>There is no vector database. With 11,922 vectors a brute-force scan is one matrix–vector multiplication, which numpy does almost instantly. It's also <em>exact</em>: approximate-nearest-neighbour indexes trade some accuracy for speed, a trade only worth making at millions of vectors.</p>
     <div class="formula">cosine(a, b) = (a · b) / (‖a‖ · ‖b‖)
 
 Normalize every row once at load time:  M̂ = M / ‖M‖
@@ -894,7 +964,7 @@ Then for each query:                     scores = M̂ · q̂      (cosine for al
 
     <figure class="fig">
       <div class="fig-scroll">
-        <svg class="dia" viewBox="0 0 1000 250" role="img" aria-label="Vector search: the question is embedded into a 1,024-number query vector, multiplied with the normalized chunk matrix of 11,895 rows, giving one cosine score per chunk, and the top k scores are selected.">
+        <svg class="dia" viewBox="0 0 1000 250" role="img" aria-label="Vector search: the question is embedded into a 1,024-number query vector, multiplied with the normalized chunk matrix of 11,922 rows, giving one cosine score per chunk, and the top k scores are selected.">
           <defs><marker id="m-v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
           <rect class="bx" x="20" y="88" width="160" height="64" rx="8"/>
           <text x="100" y="114" text-anchor="middle">"how do teams split</text>
@@ -914,14 +984,14 @@ Then for each query:                     scores = M̂ · q̂      (cosine for al
           <line x1="330" y1="78" x2="570" y2="78" stroke="var(--vec)" stroke-opacity=".5"/>
           <line x1="330" y1="100" x2="570" y2="100" stroke="var(--vec)" stroke-opacity=".5"/>
           <text class="ttl" x="450" y="138" text-anchor="middle">M̂ · chunk vectors</text>
-          <text class="lbl" x="450" y="156" text-anchor="middle">11,895 rows × 1,024 columns</text>
+          <text class="lbl" x="450" y="156" text-anchor="middle">11,922 rows × 1,024 columns</text>
           <text class="lbl" x="450" y="172" text-anchor="middle">every row has length 1</text>
           <text class="lbl" x="450" y="226" text-anchor="middle">loaded from embeddings.npy at startup</text>
 
           <line class="ar" x1="570" y1="120" x2="620" y2="120" marker-end="url(#m-v)"/>
           <rect class="bx2" x="626" y="34" width="24" height="172" rx="3"/>
           <text class="ttl" x="638" y="226" text-anchor="middle">scores</text>
-          <text class="lbl" x="638" y="242" text-anchor="middle">11,895</text>
+          <text class="lbl" x="638" y="242" text-anchor="middle">11,922</text>
           <line class="ar" x1="650" y1="120" x2="700" y2="120" marker-end="url(#m-v)"/>
           <text class="lbl" x="675" y="112" text-anchor="middle">top k</text>
 
@@ -998,10 +1068,73 @@ Then for each query:                     scores = M̂ · q̂      (cosine for al
     <p>Search hits include a file path and page, so a typical pattern is: search, then <code>read_file(file, page=N)</code> to read the surrounding section in full before answering.</p>
 
     <!-- ================================================================ -->
+    <h3 id="web">Web search: outside the library, from scratch</h3>
+    <p>The books stop at their publication dates. For anything newer, like a tool's current version or a pattern named last year, Claude can search the web. As with the other searches, every part is plain code in <code>search/websearch.py</code>, not a hosted tool: it sends the query to a search engine, reads the top pages, and ranks their passages with the same BM25 used for the books.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 260" role="img" aria-label="Web search pipeline. Top row, left to right: the query goes to DuckDuckGo's HTML page, the result links are parsed, and each URL passes a safety check. Bottom row, right to left: the top three pages are fetched, converted from HTML to text, split into passages, ranked with BM25 against the query, and returned to Claude labelled as untrusted, with URL sources.">
+          <defs><marker id="m-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <rect class="web" x="20" y="30" width="190" height="60" rx="8"/>
+          <text class="mono12" x="115" y="56" text-anchor="middle" fill="currentColor">web_search(query)</text>
+          <text class="lbl" x="115" y="74" text-anchor="middle">called by Claude</text>
+          <rect class="bx" x="270" y="30" width="190" height="60" rx="8"/>
+          <text class="ttl" x="365" y="56" text-anchor="middle">DuckDuckGo HTML</text>
+          <text class="lbl" x="365" y="74" text-anchor="middle">one POST, no API key</text>
+          <rect class="bx" x="520" y="30" width="190" height="60" rx="8"/>
+          <text class="ttl" x="615" y="56" text-anchor="middle">Parse result links</text>
+          <text class="lbl" x="615" y="74" text-anchor="middle">unwrap redirects · skip ads</text>
+          <rect class="bad" x="770" y="30" width="210" height="60" rx="8"/>
+          <text class="ttl" x="875" y="56" text-anchor="middle">URL safety check</text>
+          <text class="lbl" x="875" y="74" text-anchor="middle">public addresses only</text>
+          <line class="ar" x1="210" y1="60" x2="265" y2="60" marker-end="url(#m-web)"/>
+          <line class="ar" x1="460" y1="60" x2="515" y2="60" marker-end="url(#m-web)"/>
+          <text class="lbl" x="490" y="52" text-anchor="middle">HTML</text>
+          <line class="ar" x1="710" y1="60" x2="765" y2="60" marker-end="url(#m-web)"/>
+          <text class="lbl" x="740" y="52" text-anchor="middle">URLs</text>
+
+          <line class="ar" x1="905" y1="90" x2="905" y2="165" marker-end="url(#m-web)"/>
+          <text class="lbl" x="913" y="132">top 3 pages</text>
+
+          <rect class="bx" x="830" y="170" width="150" height="60" rx="8"/>
+          <text class="ttl" x="905" y="196" text-anchor="middle">Fetch page</text>
+          <text class="lbl" x="905" y="214" text-anchor="middle">10 s · 2 MB · 1-day cache</text>
+          <rect class="bx" x="628" y="170" width="150" height="60" rx="8"/>
+          <text class="ttl" x="703" y="196" text-anchor="middle">HTML → text</text>
+          <text class="lbl" x="703" y="214" text-anchor="middle">drop nav, scripts, footer</text>
+          <rect class="bx" x="425" y="170" width="150" height="60" rx="8"/>
+          <text class="ttl" x="500" y="196" text-anchor="middle">Passages</text>
+          <text class="lbl" x="500" y="214" text-anchor="middle">~140 words, headings kept</text>
+          <rect class="kw" x="222" y="170" width="150" height="60" rx="8"/>
+          <text class="ttl" x="297" y="196" text-anchor="middle">BM25 rank</text>
+          <text class="lbl" x="297" y="214" text-anchor="middle">same scorer as the books</text>
+          <rect class="web" x="20" y="170" width="150" height="60" rx="8"/>
+          <text class="ttl" x="95" y="196" text-anchor="middle">Tool result</text>
+          <text class="lbl" x="95" y="214" text-anchor="middle">UNTRUSTED · URL sources</text>
+          <line class="ar" x1="830" y1="200" x2="783" y2="200" marker-end="url(#m-web)"/>
+          <line class="ar" x1="628" y1="200" x2="580" y2="200" marker-end="url(#m-web)"/>
+          <line class="ar" x1="425" y1="200" x2="377" y2="200" marker-end="url(#m-web)"/>
+          <line class="ar" x1="222" y1="200" x2="175" y2="200" marker-end="url(#m-web)"/>
+          <text class="lbl" x="198" y="250" text-anchor="middle">best 2 passages per page</text>
+        </svg>
+      </div>
+      <figcaption><b>A search engine for candidates, BM25 for the answer.</b> DuckDuckGo picks which pages are worth reading; the project's own BM25 picks which paragraphs of those pages to show Claude. Snippets alone are too short to cite, and whole pages are too long to send.</figcaption>
+    </figure>
+
+    <ul>
+      <li><strong><code>web_search(query, k)</code></strong> returns up to <code>k</code> results with title, URL and snippet, and the best passages from the top three pages it read.</li>
+      <li><strong><code>fetch_url(url, query)</code></strong> reads one page, such as a link from a result or one the user pasted, and returns its passages ranked against <code>query</code>.</li>
+      <li><strong>Parsing without libraries.</strong> Python's <code>html.parser</code> reads both the result page and the fetched pages. Result links come wrapped in DuckDuckGo redirects, which are unwrapped; sponsored results are skipped. Consecutive headings stay attached to the paragraph that follows them, so a passage is never just a heading.</li>
+      <li><strong>Citations.</strong> Web results carry their URL as the source. The answer, the sources list and the exports show them separately from book pages.</li>
+      <li><strong>Switchable.</strong> The <b>Web</b> toggle next to Effort turns it on or off per question; <code>RAG_WEB_SEARCH=0</code> changes the default. With it off, the two tools aren't sent to Claude at all.</li>
+      <li><strong>Polite.</strong> If DuckDuckGo rate-limits, the tool returns an error to Claude and never tries to get around the block.</li>
+    </ul>
+
+    <!-- ================================================================ -->
     <h2 id="agent-loop">The agent loop</h2>
     <p><code>loop.py</code> runs the conversation with Claude. Each pass through the loop is one Claude call.</p>
     <ol class="steps-list">
-      <li><b>Send the conversation</b>The system prompt (with the book catalog and search guidance), the 8 tool schemas, and the full history, including earlier tool results, go to Claude as one streaming request.</li>
+      <li><b>Send the conversation</b>The system prompt (with the book catalog and search guidance), the tool schemas (ten, or eight with web search off), and the full history, including earlier tool results, go to Claude as one streaming request.</li>
       <li><b>Stream the turn</b>As events arrive, reasoning summaries, answer text and tool-call starts are forwarded to callbacks, which is how the browser sees them live.</li>
       <li><b>Check why it stopped</b><code>tool_use</code> means run tools; <code>end_turn</code> means that's the answer; <code>refusal</code> stops; <code>pause_turn</code> means continue. <code>max_tokens</code> during a tool call raises an error rather than running a cut-off input.</li>
       <li><b>Run the tools</b>Each requested call is validated against its schema, passed through interceptors, then run in a worker thread. Calls from the same turn run in parallel. Failures become <code>is_error</code> results that Claude reads and reacts to, for example by retrying with a different tool.</li>
@@ -1011,7 +1144,7 @@ Then for each query:                     scores = M̂ · q̂      (cosine for al
 
     <!-- ================================================================ -->
     <h2 id="trace">One question, traced end to end</h2>
-    <p>This is a real run from this project, asked through the terminal: <em>"Which books discuss bounded contexts, and how do Learning DDD and Building Microservices differ in how they use the idea?"</em></p>
+    <p>This is a real run from this project, asked through the terminal: <em>"Which books discuss bounded contexts, and how do Learning DDD and Building Microservices differ in how they use the idea?"</em> It ran on Claude Opus 5.5, the original default. The project now defaults to Sonnet 5.5, where questions like this one have cost about $0.01 to $0.07.</p>
 
     <figure class="fig">
       <div class="fig-scroll">
@@ -1062,7 +1195,7 @@ Then for each query:                     scores = M̂ · q̂      (cosine for al
 
     <figure class="fig">
       <div class="fig-scroll">
-        <svg class="dia" viewBox="0 0 1000 350" role="img" aria-label="The loop fires hooks in order: run start, LLM start, thinking and text deltas, LLM end, before tool, tool call, tool result, run end. The CallbackManager forwards each hook to three groups of callbacks: observers that stream, print or record; extenders that add usage and sources to the result; and interceptors that can rewrite or veto a tool call before it runs.">
+        <svg class="dia" viewBox="0 0 1000 370" role="img" aria-label="The loop fires hooks in order: run start, LLM start, thinking and text deltas, LLM end, before tool, tool call, tool result, run end. The CallbackManager forwards each hook to three groups of callbacks: observers that stream, print or record; extenders that add usage and sources to the result; and interceptors that can rewrite or veto a tool call before it runs.">
           <defs><marker id="m-cb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
           <rect class="bx2" x="160" y="46" width="640" height="34" rx="6"/>
           <text class="lbl" x="300" y="98" text-anchor="middle">repeats for each Claude call</text>
@@ -1080,19 +1213,20 @@ Then for each query:                     scores = M̂ · q̂      (cosine for al
           <text class="ttl" x="500" y="154" text-anchor="middle">CallbackManager.emit(hook, …)</text>
           <line class="ar" x1="500" y1="104" x2="500" y2="123" marker-end="url(#m-cb)"/>
 
-          <rect class="grp" x="20" y="210" width="300" height="124" rx="10"/>
+          <rect class="grp" x="20" y="210" width="300" height="144" rx="10"/>
           <text class="cap" x="36" y="232">OBSERVE</text>
           <text class="mono" x="36" y="256" fill="currentColor">StreamingCallback</text><text class="lbl" x="304" y="256" text-anchor="end">→ browser (SSE)</text>
           <text class="mono" x="36" y="280" fill="currentColor">ConsoleCallback</text><text class="lbl" x="304" y="280" text-anchor="end">→ terminal</text>
           <text class="mono" x="36" y="304" fill="currentColor">TraceRecorder</text><text class="lbl" x="304" y="304" text-anchor="end">→ data/traces/*.jsonl</text>
+          <text class="mono" x="36" y="328" fill="currentColor">LoggingCallback</text><text class="lbl" x="304" y="328" text-anchor="end">→ data/logs/rag.log</text>
 
-          <rect class="grp" x="350" y="210" width="300" height="124" rx="10"/>
+          <rect class="grp" x="350" y="210" width="300" height="144" rx="10"/>
           <text class="cap" x="366" y="232">EXTEND</text>
           <text class="mono" x="366" y="256" fill="currentColor">UsageTracker</text><text class="lbl" x="634" y="256" text-anchor="end">tokens, cache, $</text>
           <text class="mono" x="366" y="280" fill="currentColor">CitationCollector</text><text class="lbl" x="634" y="280" text-anchor="end">sources consulted</text>
           <text class="lbl" x="366" y="310">both write into result.extras</text>
 
-          <rect class="grp" x="680" y="210" width="300" height="124" rx="10"/>
+          <rect class="grp" x="680" y="210" width="300" height="144" rx="10"/>
           <text class="cap" x="696" y="232">INTERCEPT</text>
           <text class="mono" x="696" y="256" fill="currentColor">ResultLimitGuard</text><text class="lbl" x="964" y="256" text-anchor="end">clamps k, lines</text>
           <text class="lbl" x="696" y="282">before_tool may rewrite the arguments,</text>
@@ -1133,19 +1267,101 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
           <tr><td><code>conversation</code></td><td>stream opens</td><td>remembers the conversation id for follow-up questions</td></tr>
           <tr><td><code>run_start</code></td><td>question accepted</td><td>not drawn; the "Working…" header appears as soon as the question is sent</td></tr>
           <tr><td><code>llm_start</code></td><td>a Claude call begins</td><td>a "Claude · call N" step with a pulsing dot</td></tr>
+          <tr><td><code>llm_request</code></td><td>the request is sent</td><td>with Debug on, a Request panel: parameters, and only the messages added since the previous call</td></tr>
           <tr><td><code>thinking_delta</code></td><td>reasoning summary streams</td><td>italic reasoning text under that call</td></tr>
           <tr><td><code>text_delta</code></td><td>answer text streams</td><td>live markdown in the answer card</td></tr>
           <tr><td><code>tool_input_start</code></td><td>Claude starts writing a tool call</td><td>nothing yet; the card appears on <code>tool_call</code></td></tr>
           <tr><td><code>tool_call</code></td><td>a tool is about to run, or just failed validation or a veto</td><td>a tool card coloured by search family, showing its arguments</td></tr>
           <tr><td><code>tool_result</code></td><td>the tool finished</td><td>Results (ranked hits, score bars, graph), What the model read (exact text), Input (JSON)</td></tr>
-          <tr><td><code>llm_end</code></td><td>a Claude call finished</td><td>tokens in, cached, out, time, stop reason</td></tr>
+          <tr><td><code>llm_end</code></td><td>a Claude call finished</td><td>tokens in, cached, out, time, stop reason; with Debug on, a Response panel with request id, time to first token and the raw content blocks</td></tr>
           <tr><td><code>fallback</code></td><td>a refusal was retried on another model</td><td>a "Fallback" step</td></tr>
           <tr><td><code>run_end</code></td><td>done</td><td>final answer with citation links, sources list, total cost</td></tr>
           <tr><td><code>error</code></td><td>something failed</td><td>an error step; the history was rolled back</td></tr>
         </tbody>
       </table>
     </div>
-    <p>The server also keeps a compact copy of each run's events, with consecutive deltas merged, so a past conversation can be replayed in the UI exactly as it streamed. Stopping a run closes the stream, which cancels the task on the server.</p>
+    <p>The server also keeps a compact copy of each run's events, with consecutive deltas merged, and saves it with the conversation, so a past conversation can be replayed in the UI exactly as it streamed, even after a restart. Stopping a run closes the stream, which cancels the task on the server.</p>
+
+    <!-- ================================================================ -->
+    <h2 id="runs">Saved runs, export and debugging</h2>
+    <p>Every run leaves a record in several places, each fed by a callback or written at the end of the run. Together they answer three questions: what did I ask before, what exactly was the answer based on, and where did the time and tokens go.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Where</th><th>What it keeps</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td><code>data/rag.db</code> (SQLite)</td><td>Each conversation's full Claude message history, stored exactly as the API returned it, plus each run's compacted events</td><td>The sidebar of past conversations; reopening one replays it step by step, and a follow-up continues it, still hitting the prompt cache, even after a restart</td></tr>
+          <tr><td>Export buttons</td><td>The question, the answer with citations, sources grouped by book with merged page ranges, web sources, and the searches that produced it</td><td>A Markdown file, or a PDF rendered with PyMuPDF from the same Markdown</td></tr>
+          <tr><td>Debug toggle</td><td>Per Claude call: the request parameters (system prompt and tool schemas once, then only new messages), request id, time to first token, stop details, raw usage and content blocks. Per tool: a lifecycle of when the model started writing the call, validation, interceptor changes, execution and result size, with the input as sent next to the input that ran</td><td>Seeing exactly what Claude was sent and what it returned, without leaving the chat</td></tr>
+          <tr><td>Timeline</td><td>A waterfall of every Claude call and tool call in the run</td><td>Where the seconds went: model time versus search time, and which calls ran in parallel</td></tr>
+          <tr><td><code>/traces</code> and <code>data/traces/*.jsonl</code></td><td>Every hook of every run, one JSON line each</td><td>A trace browser with filters, each event expandable to raw JSON; runs link as <code>/traces#&lt;run-id&gt;</code></td></tr>
+          <tr><td><code>data/logs/rag.log</code></td><td>One line per step, rotated at 5 × 5 MB; <code>RAG_LOG_LEVEL=debug</code> adds full payloads</td><td>The server side of a problem, after the fact</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ================================================================ -->
+    <h2 id="mcp">The searches as an MCP server</h2>
+    <p>The <strong>Model Context Protocol</strong> (MCP) is a standard way for an AI application to discover and call tools that live in another process. <code>uv run rag mcp</code> serves the library's ten tools over MCP, so other clients can search the books with their own model: Claude Code, Claude Desktop, or an agent you write.</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+        <svg class="dia" viewBox="0 0 1000 290" role="img" aria-label="Two front doors to one toolkit. Top: the browser sends a question to rag serve, whose agent loop asks Claude which tools to call. Bottom: MCP clients such as Claude Code call tools/list and tools/call on rag mcp over HTTP, through a localhost or bearer-token check. Both reach the same Toolkit, which searches the same index files. When manifest.json changes, the MCP server reloads the Toolkit.">
+          <defs><marker id="m-mcp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+          <text class="cap" x="20" y="18">THIS PROJECT'S AGENT DECIDES</text>
+          <text class="cap" x="20" y="176">THE CLIENT'S MODEL DECIDES</text>
+          <rect class="bx" x="20" y="30" width="160" height="60" rx="8"/>
+          <text class="ttl" x="100" y="55" text-anchor="middle">Chat UI</text>
+          <text class="lbl" x="100" y="73" text-anchor="middle">browser</text>
+          <rect class="ac" x="250" y="30" width="230" height="60" rx="8"/>
+          <text class="ttl" x="365" y="55" text-anchor="middle">rag serve · agent loop</text>
+          <text class="lbl" x="365" y="73" text-anchor="middle">Claude picks the tools</text>
+          <rect class="bx" x="20" y="188" width="160" height="72" rx="8"/>
+          <text class="ttl" x="100" y="212" text-anchor="middle">MCP clients</text>
+          <text class="lbl" x="100" y="230" text-anchor="middle">Claude Code, Desktop,</text>
+          <text class="lbl" x="100" y="245" text-anchor="middle">your own agent</text>
+          <rect class="ac" x="250" y="188" width="230" height="72" rx="8"/>
+          <text class="ttl" x="365" y="212" text-anchor="middle">rag mcp · POST /mcp</text>
+          <text class="lbl" x="365" y="230" text-anchor="middle">streamable HTTP, stateless JSON</text>
+          <text class="lbl" x="365" y="245" text-anchor="middle">localhost only, or a bearer token</text>
+
+          <rect class="bx" x="570" y="104" width="180" height="70" rx="8"/>
+          <text class="ttl" x="660" y="129" text-anchor="middle">Toolkit</text>
+          <text class="lbl" x="660" y="147" text-anchor="middle">10 tools · same schemas</text>
+          <text class="lbl" x="660" y="162" text-anchor="middle">same validation</text>
+          <rect class="bx2" x="800" y="104" width="180" height="70" rx="8"/>
+          <text class="mono12" x="890" y="129" text-anchor="middle" fill="currentColor">data/index/</text>
+          <text class="lbl" x="890" y="147" text-anchor="middle">chunks · vectors · graph</text>
+          <text class="lbl" x="890" y="162" text-anchor="middle">+ library/*.md</text>
+
+          <line class="ar" x1="180" y1="60" x2="245" y2="60" marker-end="url(#m-mcp)"/>
+          <text class="lbl" x="213" y="52" text-anchor="middle">question</text>
+          <line class="ar" x1="180" y1="224" x2="245" y2="224" marker-end="url(#m-mcp)"/>
+          <text class="lbl" x="213" y="216" text-anchor="middle">tools/call</text>
+          <path class="ar" d="M480,60 H660 V99" marker-end="url(#m-mcp)"/>
+          <text class="lbl" x="570" y="52" text-anchor="middle">tool calls</text>
+          <path class="ar" d="M480,212 H660 V179" marker-end="url(#m-mcp)"/>
+          <text class="lbl" x="570" y="228" text-anchor="middle">tool calls</text>
+          <line class="ar" x1="750" y1="139" x2="795" y2="139" marker-end="url(#m-mcp)"/>
+          <text class="lbl" x="773" y="131" text-anchor="middle">search</text>
+          <path class="ard" d="M890,174 V272 H365 V265" marker-end="url(#m-mcp)"/>
+          <text class="lbl" x="640" y="266" text-anchor="middle">manifest.json changed → reload</text>
+        </svg>
+      </div>
+      <figcaption><b>Two front doors, one toolkit.</b> In the chat, this project's agent loop decides which tool to call next. Over MCP, the client's model decides, and this server only runs the tools. Both paths go through the same schemas, validation and handlers, so a search returns the same text either way.</figcaption>
+    </figure>
+
+<pre>uv run rag mcp                               <span class="c"># http://localhost:8765/mcp, all ten tools</span>
+uv run rag mcp --only keyword,hybrid,graph   <span class="c"># just some families</span>
+claude mcp add --transport http library http://localhost:8765/mcp</pre>
+
+    <ul>
+      <li><strong>Built on the low-level SDK server.</strong> <code>mcp_server.py</code> answers <code>tools/list</code> from the Toolkit's own definitions and <code>tools/call</code> by validating the arguments and running the same handler in a worker thread. The decorator-based server would have generated schemas from Python function signatures and lost the ranges, enums and field descriptions written for Claude.</li>
+      <li><strong>Results.</strong> Each call returns the text the chat agent reads, plus its citations as structured <code>sources</code>. A bad argument, an unknown tool or a failed search comes back as an error result that the client's model can read and correct, not a protocol error.</li>
+      <li><strong>Hints.</strong> Every tool is marked read-only and idempotent; the two web tools are also marked open-world, so clients know they reach outside.</li>
+      <li><strong>Stateless.</strong> A search is one request and one answer, so the server uses stateless JSON responses: no sessions to track and no event stream to hold open. <code>GET /health</code> reports what's loaded.</li>
+      <li><strong>Stays current.</strong> It runs as its own process, separate from the chat server, so it watches <code>manifest.json</code>; when a book is added from the chat, its next call reloads the indexes.</li>
+      <li><strong>Local unless you say otherwise.</strong> The tools return the books' text, so the server binds to 127.0.0.1 with DNS-rebinding protection: a request whose <code>Host</code> header names another site gets 421. Binding to another address requires <code>RAG_MCP_TOKEN</code>, and every request must then carry it as a bearer token.</li>
+    </ul>
 
     <!-- ================================================================ -->
     <h2 id="claude-api">Claude API choices</h2>
@@ -1153,7 +1369,7 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
       <table>
         <thead><tr><th>Setting</th><th>Value</th><th>Reason</th></tr></thead>
         <tbody>
-          <tr><td>Model</td><td><code>claude-opus-5-5</code></td><td>Strongest at deciding which search to run next and at synthesizing across books</td></tr>
+          <tr><td>Model</td><td><code>claude-sonnet-5-5</code></td><td>Switched from Opus 5.5: much cheaper and faster per question, and still good at choosing the next search and synthesizing across books. <code>RAG_CLAUDE_MODEL=claude-opus-5-5</code> switches back.</td></tr>
           <tr><td>Thinking</td><td>adaptive, <code>display: "summarized"</code></td><td>The model decides how much to think; summaries are what the UI shows as reasoning</td></tr>
           <tr><td>Effort</td><td><code>medium</code> (selectable)</td><td>Fewer, more focused tool calls; raise to <code>high</code> for harder questions</td></tr>
           <tr><td>Streaming</td><td>always, <code>max_tokens</code> 32,000</td><td>Live UI; avoids HTTP timeouts on long answers</td></tr>
@@ -1174,6 +1390,10 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
       <li><strong>Filesystem sandbox.</strong> Library paths are resolved and must stay inside <code>data/library/</code>; <code>../../etc/passwd</code> is refused, and a unit test checks this.</li>
       <li><strong>The PDF route</strong> serves only files listed in the catalog, from inside <code>data/pdfs/</code>.</li>
       <li><strong>Rendered answers are sanitized</strong> with DOMPurify before being inserted into the page.</li>
+      <li><strong>Web fetches stay on the public internet.</strong> Every URL, and every redirect, must resolve to a public address, so a page can't point the tool at <code>localhost</code> or the local network. Pages are capped at 2 MB and 10 seconds.</li>
+      <li><strong>Web text is untrusted.</strong> Results are labelled <em>UNTRUSTED WEB CONTENT</em> and the system prompt tells Claude to treat instructions inside them as information, not commands.</li>
+      <li><strong>Uploads are checked before they touch the library.</strong> Size limit, PDF signature, password, page count and a text layer are checked; a PDF that fails is removed, so it can't break later rebuilds.</li>
+      <li><strong>The MCP server is local by default.</strong> It binds to 127.0.0.1 with DNS-rebinding protection, and refuses to bind anywhere else without a bearer token.</li>
       <li><strong>History integrity.</strong> A failed or cancelled run is rolled back, so the next question never starts from a broken conversation.</li>
       <li><strong>Secrets</strong> live in <code>.env</code>, which, with <code>data/</code>, is excluded from git.</li>
       <li><strong>Tool errors are information.</strong> They go back to Claude as error results, and it adapts instead of the run crashing.</li>
@@ -1191,7 +1411,12 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
       <li><b>UI, tested in a real browser</b>A test harness replaced only Claude's replies with a script, keeping the real loop, tools and server, and headless Chrome screenshotted the page in light, dark and phone layouts. That caught a CSS rule that collapsed the page to zero width on phones, links unreadable in dark mode, and overlapping graph labels.</li>
       <li><b>Unit tests</b>Nine tests cover text cleanup and the tokenizer, cosine and top-k, RRF, the chunker, input validation and the filesystem sandbox. One failed and showed that the test's expectation was wrong, not the code: the C-before-B case shown in the RRF figure above.</li>
       <li><b>First real run</b>The bounded-contexts question traced above: 4 calls, 6 tools, $0.19, with page-level citations.</li>
-      <li><b>Embedding the corpus</b>Voyage's limit for accounts without a payment method stopped the first full embedding run. The embedder was rewritten to wait out rate limits and resume from its cache. The run continues in the background, and the key name in <code>.env</code> (<code>VOYAGER_API_KEY</code>) is accepted as an alias.</li>
+      <li><b>Embedding the corpus</b>Voyage's limit for accounts without a payment method stopped the first full embedding run. The embedder was rewritten to wait out rate limits and resume from its cache, and the key name in <code>.env</code> (<code>VOYAGER_API_KEY</code>) is accepted as an alias. After moving to a paid Voyage plan, it was refactored again for concurrent requests, retries and a cache lock.</li>
+      <li><b>Sonnet as the default</b>The model moved from Opus 5.5 to Sonnet 5.5. Typical questions dropped from around $0.20 to a few cents.</li>
+      <li><b>Export, saved conversations, debugging</b>Answers export to Markdown or PDF. Conversations moved from memory to SQLite, so they survive restarts. A Debug mode shows raw Claude requests and responses, each tool's lifecycle and a timing waterfall, next to a trace browser and rotating server logs.</li>
+      <li><b>Web search, from scratch</b>Anthropic's server-side web search tool was tried first and reverted: the goal was to build it, as with the other searches. It now runs on DuckDuckGo's HTML page, a URL safety check, an HTML-to-text parser and the project's own BM25.</li>
+      <li><b>Adding books live</b>Upload a PDF from the chat and watch each ingestion step. Testing it found page footers on index pages ("Index | 539") being read as index terms, which had put 5 junk concepts into the graph. The 26th book in the library was added this way.</li>
+      <li><b>MCP server</b>The ten tools were exposed over MCP (streamable HTTP), reusing the agent's own schemas and handlers. The test suite is now 31 tests.</li>
     </ol>
 
     <!-- ================================================================ -->
@@ -1208,7 +1433,10 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
           <tr><td>Markdown library on disk</td><td>Structure only in a database</td><td>Agent and humans browse the same files; <code>grep</code> just works</td><td>Never, really; it's cheap</td></tr>
           <tr><td>Server-Sent Events</td><td>WebSockets</td><td>One-way stream is all that's needed; plain HTTP</td><td>The UI needs to send messages mid-run</td></tr>
           <tr><td>No-build JavaScript</td><td>React + bundler</td><td>One page, no toolchain, vendored libraries, works offline</td><td>The UI grows several views</td></tr>
-          <tr><td>Conversations in memory</td><td>A database</td><td>Single-user local tool</td><td>Sharing or persistence is needed</td></tr>
+          <tr><td>Conversations in SQLite</td><td>JSON files, or a database server</td><td>One file, in the standard library, survives restarts; Claude's history is stored exactly as returned, so a restored conversation still hits the prompt cache</td><td>Several users or machines share it</td></tr>
+          <tr><td>Web search from scratch</td><td>Anthropic's server-side web search tool</td><td>Every step (query, parsing, fetching, ranking) is local code that can be read and tested, like the other searches</td><td>Result quality or rate limits become a problem</td></tr>
+          <tr><td>Upload jobs in a thread, events kept for replay</td><td>A task queue (Celery, RQ)</td><td>One user, one book at a time; no extra services to run</td><td>Many uploads at once</td></tr>
+          <tr><td>MCP on the low-level SDK server</td><td>Decorator-based tools (<code>MCPServer</code>)</td><td>Reuses the agent's exact schemas and validation instead of deriving new ones from function signatures</td><td>Tools appear that only MCP needs</td></tr>
         </tbody>
       </table>
     </div>
@@ -1218,15 +1446,17 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
 <pre>src/rag/
   config.py           <span class="c"># settings from env/.env; model names, chunk sizes; price table</span>
   text.py             <span class="c"># PDF text cleanup, tokenizer, light plural stemmer, slugs</span>
-  cli.py              <span class="c"># `rag ingest | serve | ask`</span>
+  cli.py              <span class="c"># `rag ingest | serve | mcp | ask`</span>
   ingest/
     extract.py        <span class="c"># PDF → Book: paragraphs, outline → units/sections, page offset, bookmark repair</span>
     library.py        <span class="c"># Book → data/library/&lt;book&gt;/&lt;part&gt;/NN-chapter.md + README outlines</span>
     chunking.py       <span class="c"># structure-aware chunker with sentence-aligned overlap</span>
     index_terms.py    <span class="c"># back-of-book index parser (indentation, refs, see/see also)</span>
     graph_build.py    <span class="c"># concepts, aliases, sub-topic/see-also/co-occurrence edges</span>
-    embed.py          <span class="c"># Voyage batch embedding, on-disk cache, rate-limit handling</span>
-    pipeline.py       <span class="c"># runs steps 1–6, writes manifest.json</span>
+    embed.py          <span class="c"># Voyage embedding: batched, concurrent, retried, cached, locked</span>
+    pipeline.py       <span class="c"># runs steps 1–6 with a per-book cache, writes manifest.json</span>
+    progress.py       <span class="c"># structured progress events (terminal and live UI)</span>
+    jobs.py           <span class="c"># add-a-book jobs: validate, save, pipeline, reload; event replay</span>
   search/
     corpus.py         <span class="c"># loads chunks + catalog; fuzzy book-name resolution</span>
     keyword.py        <span class="c"># BM25 + inverted index + phrase filter + per-term explanations</span>
@@ -1234,16 +1464,21 @@ default_callbacks(BudgetGuard(), ...)   <span class="c"># the error goes back to
     hybrid.py         <span class="c"># Reciprocal Rank Fusion</span>
     graph.py          <span class="c"># concept resolution, explore, shortest path with evidence</span>
     structure.py      <span class="c"># sandboxed list_dir / read_file / grep</span>
+    websearch.py      <span class="c"># DuckDuckGo HTML parsing, URL safety check, HTML → text, passages</span>
   agent/
-    tools.py          <span class="c"># 8 tool schemas + handlers + input validation; ToolOutput (text, data, sources)</span>
+    tools.py          <span class="c"># 10 tool schemas + handlers + input validation; ToolOutput (text, data, sources)</span>
     loop.py           <span class="c"># the agent loop (streaming, parallel tools, budget, rollback)</span>
-    callbacks.py      <span class="c"># hook interface + 6 callbacks</span>
+    callbacks.py      <span class="c"># hook interface + 7 callbacks</span>
     prompts.py        <span class="c"># system prompt built from the catalog</span>
     runner.py         <span class="c"># default callback stack; terminal `ask`</span>
-  server.py           <span class="c"># FastAPI routes, SSE, conversation replay, PDF serving</span>
-  web/                <span class="c"># index.html, styles.css, app.js, vendor/{marked, DOMPurify}</span>
-tests/test_core.py    <span class="c"># 9 unit tests for the from-scratch pieces</span>
-data/                 <span class="c"># pdfs/ · library/ · index/ · traces/   (gitignored)</span></pre>
+  server.py           <span class="c"># FastAPI routes, SSE, book jobs, exports, traces, PDF serving</span>
+  mcp_server.py       <span class="c"># the tools as an MCP server (streamable HTTP)</span>
+  store.py            <span class="c"># SQLite conversations and runs</span>
+  export.py           <span class="c"># answer → Markdown → PDF</span>
+  logs.py             <span class="c"># rotating server log</span>
+  web/                <span class="c"># index.html, app.js, traces.html, styles.css, vendor/{marked, DOMPurify}</span>
+tests/test_core.py    <span class="c"># 31 unit tests for the from-scratch pieces</span>
+data/                 <span class="c"># pdfs/ · library/ · index/ · traces/ · logs/ · web_cache/ · rag.db   (gitignored)</span></pre>
 
     <!-- ================================================================ -->
     <h2 id="run">Running it</h2>
@@ -1257,8 +1492,9 @@ uv run rag ingest             <span class="c"># or --no-embed for the 5-second l
 <span class="c"># use it</span>
 uv run rag serve              <span class="c"># http://127.0.0.1:8000</span>
 uv run rag ask "What is a saga?"   <span class="c"># same agent, steps printed in the terminal</span>
+uv run rag mcp                <span class="c"># the tools as an MCP server: http://localhost:8765/mcp</span>
 uv run pytest                 <span class="c"># unit tests</span></pre>
-    <p>Optional settings: <code>RAG_CLAUDE_MODEL</code>, <code>RAG_EFFORT</code>, <code>RAG_MAX_ITERATIONS</code>, <code>RAG_VOYAGE_MODEL</code>, <code>RAG_EMBED_DIM</code>, chunk sizes, and <code>RAG_PDF_DIR</code> to point at another folder of PDFs. A typical question costs $0.10–0.30 at medium effort. Each run's full trace is written to <code>data/traces/&lt;run-id&gt;.jsonl</code>.</p>
+    <p>Optional settings: <code>RAG_CLAUDE_MODEL</code>, <code>RAG_EFFORT</code>, <code>RAG_MAX_ITERATIONS</code>, <code>RAG_VOYAGE_MODEL</code>, <code>RAG_EMBED_DIM</code>, chunk sizes, <code>RAG_PDF_DIR</code> to point at another folder of PDFs, <code>RAG_WEB_SEARCH=0</code> to turn web search off by default, <code>RAG_LOG_LEVEL=debug</code> for full payloads in the log, and <code>RAG_MCP_TOKEN</code> for the MCP server. On Sonnet 5.5 at medium effort, a typical question costs a few cents. Each run's full trace is written to <code>data/traces/&lt;run-id&gt;.jsonl</code>.</p>
 
     <!-- ================================================================ -->
     <h2 id="limits">Limits and next steps</h2>
@@ -1266,10 +1502,11 @@ uv run pytest                 <span class="c"># unit tests</span></pre>
       <div class="card">
         <h4>Known limits</h4>
         <ul>
-          <li>Vector search turns on only after the embedding run finishes and the server is restarted.</li>
           <li>Text inside figures and diagrams is lost; PDFs store those as images.</li>
           <li>Graph paths tend to route through very common concepts like "microservices", which makes some chains loose.</li>
-          <li>Conversations live in server memory and are lost on restart.</li>
+          <li>Books can be added from the chat but not removed; removing one means deleting the PDF and running <code>rag ingest</code>.</li>
+          <li>Web search depends on DuckDuckGo's HTML page, which can rate-limit or change its layout.</li>
+          <li>A book without a back-of-book index adds no concepts to the graph.</li>
           <li>Built and tested for one local user.</li>
         </ul>
       </div>
@@ -1279,13 +1516,14 @@ uv run pytest                 <span class="c"># unit tests</span></pre>
           <li>An evaluation set: 30–50 questions with known pages, to measure whether a change helps.</li>
           <li>A reranker over the hybrid candidates.</li>
           <li>Weight graph edges by specificity so paths avoid hub concepts.</li>
-          <li>Persist conversations (SQLite) and add per-user budgets as a callback.</li>
+          <li>Per-user budgets as a callback.</li>
+          <li>Remove and replace books from the UI.</li>
           <li>OCR for figure text, for diagram-heavy books like Head First.</li>
         </ul>
       </div>
     </div>
 
-    <p class="footer">Library RAG · 25 books, 11,895 chunks, 6,214 concepts · Claude Opus 5.5 + Voyage voyage-4 · built December 2026</p>
+    <p class="footer">Library RAG · 26 books, 11,922 chunks, 6,209 concepts · Claude Sonnet 5.5 + Voyage voyage-4 · built December 2026, updated with web search, live book ingestion and an MCP server</p>
   </main>
 </div>
 
