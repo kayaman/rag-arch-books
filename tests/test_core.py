@@ -114,3 +114,133 @@ def test_cache_lock_blocks_a_second_writer(tmp_path):
         with pytest.raises(CacheLockedError):
             with EmbeddingCache(tmp_path, dim=4):
                 pass
+
+
+# --- answer export ---------------------------------------------------------------
+
+import pymupdf
+
+from rag.export import answer_markdown, markdown_to_pdf
+
+
+def _run(answer="A saga is a sequence of local transactions [Building Microservices, p. 212].", stop="end_turn"):
+    return {
+        "question": "What is a saga?",
+        "asked_at": 1796130000,
+        "events": [
+            {"type": "tool_call", "name": "keyword_search", "input": {"query": "saga", "k": 5}},
+            {"type": "tool_call", "name": "read_file", "input": {"path": "b/15.md", "page": 212}},
+            {"type": "run_end", "answer": answer, "stop_reason": stop, "model": "claude-sonnet-5-5",
+             "usage": {"cost_usd": 0.0678},
+             "sources": [
+                 {"book_title": "Building Microservices", "page_start": 212, "page_end": 214},
+                 {"book_title": "Building Microservices", "page_start": 82, "page_end": 82},
+                 {"book_title": "Monolith to Microservices", "page_start": 95, "page_end": 95},
+                 {"book_title": "Data Mesh", "page_start": None},  # graph hit without a page: skipped
+             ]},
+        ],
+    }
+
+
+def test_answer_markdown_has_question_answer_sources_and_steps():
+    md = answer_markdown(_run())
+    assert md.startswith("# What is a saga?\n")
+    assert "claude-sonnet-5-5 · 2 searches · $0.068" in md
+    assert "[Building Microservices, p. 212]" in md  # inline citation kept
+    assert "- *Building Microservices*, pp. 82, 212–214" in md  # grouped and sorted per book
+    assert "- *Monolith to Microservices*, p. 95" in md
+    assert "Data Mesh" not in md
+    assert '1. `keyword_search(query="saga", k=5)`' in md
+
+
+def test_answer_markdown_refuses_unfinished_or_failed_runs():
+    with pytest.raises(ValueError):
+        answer_markdown({"question": "q", "events": [{"type": "tool_call", "name": "grep", "input": {}}]})
+    with pytest.raises(ValueError):
+        answer_markdown(_run(answer="Error: boom", stop="error"))
+
+
+def test_markdown_to_pdf_renders_text_tables_and_page_numbers():
+    md = answer_markdown(_run(answer="Sagas › compensação – ação.\n\n| A | B |\n|---|---|\n| orquestrada | coreografada |\n\n" + "Parágrafo longo. " * 900))
+    doc = pymupdf.open(stream=markdown_to_pdf(md, "What is a saga?"), filetype="pdf")
+    text = "".join(p.get_text() for p in doc)
+    assert doc.page_count >= 2
+    assert doc.metadata["title"] == "What is a saga?"
+    for needle in ("What is a saga?", "Sagas › compensação – ação.", "orquestrada", "coreografada", "Research steps"):
+        assert needle in text
+    assert f"1 / {doc.page_count}" in doc[0].get_text()
+
+
+def test_page_labels_merge_overlapping_ranges():
+    from rag.export import _page_label
+    assert _page_label([(220, 221), (221, 221), (209, 209), (212, 214), (213, 215)]) == "pp. 209, 212–215, 220–221"
+    assert _page_label([(95, 95)]) == "p. 95"
+
+
+# --- persistence, tool lifecycle, traces -----------------------------------------
+
+import json as _json
+
+from rag.agent.callbacks import ToolCall
+from rag.agent.loop import Conversation, _diff
+from rag.store import Store, to_jsonable
+
+
+class _Block:  # stands in for an SDK content block
+    def __init__(self, **d):
+        self.d = d
+
+    def to_dict(self, mode="python"):
+        return dict(self.d)
+
+
+def test_store_roundtrip_keeps_assistant_blocks_and_runs(tmp_path):
+    db = Store(tmp_path / "rag.db")
+    conv = Conversation(title="What is a saga?")
+    conv.messages = [
+        {"role": "user", "content": "What is a saga?"},
+        {"role": "assistant", "content": [_Block(type="thinking", thinking="…", signature="sig123"), _Block(type="text", text="A saga is…")]},
+    ]
+    record = {"question": "What is a saga?", "effort": "medium", "asked_at": 1.0, "events": [{"type": "run_end", "answer": "A saga is…"}]}
+    db.save(conv, 0, record)
+
+    convs, runs = Store(tmp_path / "rag.db").load()  # a fresh connection, as after a restart
+    assert [c["id"] for c in convs] == [conv.id]
+    assert convs[0]["messages"][1]["content"][0] == {"type": "thinking", "thinking": "…", "signature": "sig123"}
+    assert runs[conv.id][0]["events"][0]["answer"] == "A saga is…"
+
+    db.delete(conv.id)
+    assert Store(tmp_path / "rag.db").load() == ([], {})  # runs go with their conversation
+
+
+def test_to_jsonable_handles_nested_sdk_objects():
+    msg = {"role": "user", "content": [{"type": "tool_result", "content": "x"}, _Block(type="text", text="y")]}
+    assert _json.loads(_json.dumps(to_jsonable(msg)))["content"][1] == {"type": "text", "text": "y"}
+
+
+def test_tool_lifecycle_and_argument_diffs():
+    call = ToolCall("t1", "keyword_search", "keyword", {"query": "saga", "k": 50}, 1)
+    call.stage("received")
+    call.stage("intercepted", changes=_diff({"query": "saga", "k": 50}, {"query": "saga", "k": 12}))
+    call.stage("started", changes={})  # empty details are dropped
+    assert [s["stage"] for s in call.lifecycle] == ["received", "intercepted", "started"]
+    assert call.lifecycle[1]["changes"] == {"k": [50, 12]}
+    assert "changes" not in call.lifecycle[2]
+    assert _diff({"k": "5"}, {"k": 5}) == {"k": ["5", 5]}
+
+
+def test_trace_summary_reads_first_and_last_lines(tmp_path):
+    from rag.server import _trace_summary
+
+    p = tmp_path / "20261201-1200-abc.jsonl"
+    lines = [
+        {"t": 0, "event": "run_start", "run_id": "20261201-1200-abc", "question": "Q?", "config": {"model": "m"}, "started_at": 10.0},
+        {"t": 1.2, "event": "tool_call", "name": "grep"},
+        {"t": 3.4, "event": "run_end", "stop_reason": "end_turn", "duration_ms": 3400, "iterations": 2, "tool_calls": 1,
+         "extras": {"usage": {"cost_usd": 0.05}}},
+    ]
+    p.write_text("".join(_json.dumps(x) + "\n" for x in lines))
+    s = _trace_summary(p)
+    assert (s["question"], s["status"], s["llm_calls"], s["cost_usd"]) == ("Q?", "end_turn", 2, 0.05)
+    p.write_text(_json.dumps(lines[0]) + "\n")  # crashed mid-run
+    assert _trace_summary(p)["status"] == "incomplete"

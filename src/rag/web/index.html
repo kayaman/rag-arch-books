@@ -29,6 +29,12 @@
       </section>
 
       <section class="side-section">
+        <div class="side-label">Debugging</div>
+        <a class="side-link" href="/traces" target="_blank" rel="noopener">Trace browser ↗</a>
+        <div class="side-note">Server log: <code>data/logs/rag.log</code></div>
+      </section>
+
+      <section class="side-section">
         <div class="side-label">Index</div>
         <dl class="stats" id="stats"></dl>
       </section>
@@ -41,6 +47,10 @@
         <label class="toggle">
           <input type="checkbox" id="expand-all">
           <span>Expand all steps</span>
+        </label>
+        <label class="toggle" title="Show raw Claude requests and responses, tool-call lifecycles and a timing waterfall">
+          <input type="checkbox" id="debug-mode">
+          <span>Debug</span>
         </label>
       </header>
 

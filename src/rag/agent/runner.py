@@ -9,6 +9,7 @@ from rag.agent.callbacks import (
     CallbackManager,
     CitationCollector,
     ConsoleCallback,
+    LoggingCallback,
     ResultLimitGuard,
     TraceRecorder,
     UsageTracker,
@@ -25,6 +26,7 @@ def default_callbacks(*emitters: AgentCallback) -> CallbackManager:
         UsageTracker(),
         CitationCollector(),
         TraceRecorder(settings.traces_dir),
+        LoggingCallback(),
         *emitters,
     ])
 

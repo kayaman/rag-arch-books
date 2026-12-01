@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trace browser · Library RAG</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    .tr-app { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; height: 100vh; }
+    .tr-list { border-right: 1px solid var(--border); background: var(--surface-2); overflow-y: auto; display: flex; flex-direction: column; }
+    .tr-list header { padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); position: sticky; top: 0; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+    .tr-list h1 { font-size: var(--t-lg); margin: 0; }
+    .tr-list header a { font-size: var(--t-sm); color: var(--accent); }
+    .tr-list input { border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s1) var(--s2); background: var(--surface); }
+    .tr-runs { list-style: none; margin: 0; padding: var(--s2); display: flex; flex-direction: column; gap: 2px; }
+    .tr-runs button { width: 100%; text-align: left; background: none; border: 0; border-radius: var(--r-sm); padding: var(--s2) var(--s3); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+    .tr-runs button:hover { background: var(--surface); }
+    .tr-runs button[aria-current="true"] { background: var(--surface); box-shadow: var(--shadow); }
+    .tr-q { font-size: var(--t-sm); color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .tr-meta { font-size: var(--t-xs); color: var(--text-3); font-variant-numeric: tabular-nums; display: flex; gap: var(--s3); flex-wrap: wrap; }
+    .tr-status { font-weight: 600; }
+    .tr-status.error, .tr-status.incomplete { color: var(--danger); }
+    .tr-detail { overflow-y: auto; padding: var(--s5); min-width: 0; }
+    .tr-detail h2 { font-size: var(--t-xl); margin: 0 0 var(--s2); line-height: 1.3; }
+    .tr-filters { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s3) 0; }
+    .tr-filters label { font-size: var(--t-xs); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; cursor: pointer; background: var(--surface); user-select: none; }
+    .tr-filters input { margin-right: 4px; }
+    .tr-events { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+    .tr-events li + li { border-top: 1px solid var(--border); }
+    .tr-events details > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 64px 120px 1fr; gap: var(--s3); padding: var(--s2) var(--s3); font-size: var(--t-sm); align-items: baseline; }
+    .tr-events details > summary::-webkit-details-marker { display: none; }
+    .tr-events details[open] > summary { background: var(--surface-2); }
+    .tr-t { color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; font-size: var(--t-xs); }
+    .tr-ev { font-family: var(--mono); font-size: var(--t-xs); font-weight: 600; }
+    .tr-sum { color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tr-events pre { margin: 0; border-radius: 0; max-height: 520px; }
+    .ev-llm_request .tr-ev, .ev-llm_end .tr-ev { color: var(--accent); }
+    .ev-tool_call .tr-ev, .ev-tool_result .tr-ev { color: var(--f-structure); }
+    .ev-error .tr-ev { color: var(--danger); }
+    .tr-empty { color: var(--text-3); padding: var(--s6); text-align: center; }
+    @media (max-width: 760px) { .tr-app { grid-template-columns: 1fr; height: auto; } .tr-list { max-height: 45vh; } }
+  </style>
+</head>
+<body>
+  <div class="tr-app">
+    <aside class="tr-list">
+      <header>
+        <h1>Trace browser</h1>
+        <a href="/">← Back to chat</a>
+        <input type="search" id="tr-search" placeholder="Filter by question…" aria-label="Filter runs by question">
+      </header>
+      <ul class="tr-runs" id="tr-runs"><li class="tr-empty">Loading…</li></ul>
+    </aside>
+    <main class="tr-detail" id="tr-detail">
+      <div class="tr-empty">Pick a run on the left to see every event it recorded: each Claude request and response, each tool call with its lifecycle, timings and errors.</div>
+    </main>
+  </div>
+  <script type="module" src="/static/traces.js"></script>
+</body>
+</html>

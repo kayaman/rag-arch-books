@@ -37,6 +37,16 @@ const fmtNum = (n) => (n ?? 0).toLocaleString();
 const fmtUsd = (x) => `$${(x ?? 0).toFixed(x < 0.01 ? 4 : 3)}`;
 const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const json = (v) => JSON.stringify(v, null, 2);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
+};
+/** A collapsible block of pretty-printed JSON or text. */
+function rawBlock(summary, value, open = false) {
+  const text = typeof value === "string" ? value : json(value);
+  return h("details", { class: "raw-block", open }, h("summary", {}, summary), h("pre", { class: "raw" }, text));
+}
 
 const FAMILIES = {
   keyword: { label: "Keyword", desc: "BM25 over passages" },
@@ -311,8 +321,10 @@ R.grep = (d) => {
 // A Turn: one question, its trace of steps, and the answer
 // ---------------------------------------------------------------------------
 class Turn {
-  constructor(question, { live = true } = {}) {
+  constructor(question, { live = true, convId = null, runIndex = null } = {}) {
     this.live = live;
+    this.convId = convId;
+    this.runIndex = runIndex;
     this.llm = {};
     this.tools = {};
     this.families = [];
@@ -320,14 +332,16 @@ class Turn {
     this.lastIteration = 0;
     this.started = performance.now();
     this.cost = 0;
+    this.timeline = { llm: {}, tools: {}, inputStart: {} };
 
     this.summaryLabel = h("span", { class: "label" }, live ? "Working…" : "Steps");
     this.familyBar = h("span", { class: "family-bar", "aria-hidden": "true" });
     this.summaryMeta = h("span", { class: "meta" });
     this.steps = h("ol", { class: "steps" });
+    this.timelineEl = h("div", { class: "dbg timeline" });
     this.trace = h("details", { class: "trace", open: true },
       h("summary", {}, h("span", { class: "chev" }, "▸"), this.summaryLabel, this.familyBar, this.summaryMeta),
-      h("div", { class: "trace-body" }, this.steps));
+      h("div", { class: "trace-body" }, this.steps, this.timelineEl));
     this.answerBody = h("div", { class: "md" });
     this.answerFoot = h("div", { class: "answer-foot", hidden: true });
     this.answer = h("section", { class: "answer", "aria-live": "polite" }, this.answerBody, this.answerFoot);
@@ -357,10 +371,17 @@ class Turn {
         const head = h("div", { class: "llm-head" }, h("b", {}, `Claude · call ${ev.iteration}`), h("span", {}, `${ev.n_messages} messages in context`), h("span", { class: "meta" }));
         const thinking = h("div", { class: "thinking" });
         const narration = h("div", { class: "narration" });
-        const li = this.addStep("fam-llm running", h("div", {}, head, thinking, narration));
-        this.llm[ev.iteration] = { li, head, thinking, narration };
+        const dbg = h("div", { class: "dbg llm-debug" });
+        const li = this.addStep("fam-llm running", h("div", {}, head, thinking, narration, dbg));
+        this.llm[ev.iteration] = { li, head, thinking, narration, dbg };
+        this.timeline.llm[ev.iteration] = { start: ev.t };
         this.lastIteration = ev.iteration;
         this.text[ev.iteration] = "";
+        break;
+      }
+      case "llm_request": {
+        const s = this.llm[ev.iteration];
+        if (s) s.dbg.prepend(this.requestView(ev));
         break;
       }
       case "thinking_delta": {
@@ -390,6 +411,8 @@ class Turn {
           h("span", {}, fmtMs(ev.duration_ms)),
           h("span", {}, `stop: ${ev.stop_reason}`));
         if (!s.thinking.textContent.trim()) s.thinking.remove();
+        Object.assign(this.timeline.llm[ev.iteration] || {}, { end: ev.t, ttft: ev.debug?.ttft_ms });
+        if (ev.debug) s.dbg.append(this.responseView(ev));
         // Text in a turn that went on to call tools is narration, not the answer.
         if (ev.stop_reason === "tool_use" && this.text[ev.iteration]) {
           s.narration.textContent = this.text[ev.iteration];
@@ -401,14 +424,17 @@ class Turn {
       }
       case "tool_input_start": {
         // The model has started writing a tool call; the card appears on tool_call.
+        this.timeline.inputStart[ev.id] = ev.t;
         break;
       }
       case "tool_call": {
+        this.timeline.tools[ev.id] = { name: ev.name, family: ev.family, start: ev.t };
         this.addTool(ev);
         this.updateSummary();
         break;
       }
       case "tool_result": {
+        if (this.timeline.tools[ev.id]) this.timeline.tools[ev.id].end = ev.t;
         this.finishTool(ev);
         break;
       }
@@ -463,7 +489,81 @@ class Turn {
       panes.push(["What the model read", h("pre", { class: "raw" }, ev.text)]);
     }
     panes.push(["Input", h("pre", { class: "raw" }, JSON.stringify(t.input, null, 2))]);
+    if (ev.lifecycle) panes.push(["Lifecycle", this.lifecycleView(ev, t), "dbg"]);
     t.body.replaceChildren(tabs(panes));
+  }
+
+  requestView(ev) {
+    const parts = [h("div", { class: "kv" },
+      h("span", {}, "model ", h("b", {}, ev.params?.model)),
+      h("span", {}, "effort ", h("b", {}, ev.params?.output_config?.effort)),
+      h("span", {}, "max_tokens ", h("b", {}, fmtNum(ev.params?.max_tokens))),
+      ev.params?.tool_choice ? h("span", {}, "tool_choice ", h("b", {}, ev.params.tool_choice.type)) : null,
+      h("span", {}, "messages ", h("b", {}, `${ev.total_messages} (${ev.new_messages.length} new)`)))];
+    parts.push(rawBlock("Parameters", ev.params));
+    if (ev.system) parts.push(rawBlock(`System prompt · ${fmtNum(ev.system.length)} chars`, ev.system));
+    if (ev.tools) parts.push(rawBlock(`Tool schemas · ${ev.tools.length} tools`, ev.tools));
+    const earlier = ev.earlier_messages ? `${ev.earlier_messages} earlier message(s) from previous questions, not repeated. ` : "";
+    parts.push(rawBlock(`New messages in this request · ${earlier}${ev.new_messages.length} new`, ev.new_messages));
+    return h("details", { class: "dbg-panel" }, h("summary", {}, "Request"), ...parts);
+  }
+
+  responseView(ev) {
+    const d = ev.debug;
+    const kv = h("div", { class: "kv" },
+      h("span", {}, "request id ", h("b", { class: "mono" }, d.request_id || "–")),
+      h("span", {}, "message id ", h("b", { class: "mono" }, d.message_id || "–")),
+      h("span", { title: "time until the first generated token" }, "first token ", h("b", {}, d.ttft_ms != null ? fmtMs(d.ttft_ms) : "–")),
+      h("span", {}, "total ", h("b", {}, fmtMs(ev.duration_ms))),
+      h("span", {}, "stop ", h("b", {}, ev.stop_reason)),
+      h("span", {}, "model ", h("b", {}, ev.model)));
+    const parts = [kv];
+    if (d.stop_details) parts.push(rawBlock("Stop details", d.stop_details, true));
+    parts.push(rawBlock("Usage (raw)", d.usage_raw));
+    parts.push(rawBlock(`Content blocks · ${d.content.map((b) => b.type).join(", ")}`, d.content));
+    return h("details", { class: "dbg-panel" }, h("summary", {}, "Response"), ...parts);
+  }
+
+  lifecycleView(ev, t) {
+    const started = this.timeline.inputStart[ev.id];
+    const rows = [];
+    if (started != null) rows.push(h("li", {}, h("span", { class: "lc-t" }, `${started} ms`), h("b", {}, "model started writing the call")));
+    for (const st of ev.lifecycle) {
+      const extra = [];
+      if (st.changes) for (const [k, [a, b]] of Object.entries(st.changes)) extra.push(h("div", { class: "lc-detail" }, `${k}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`));
+      if (st.output_chars != null) extra.push(h("div", { class: "lc-detail" }, `${fmtNum(st.output_chars)} chars (~${fmtNum(st.approx_tokens)} tokens) returned to the model · ${st.sources} sources`));
+      if (st.error) extra.push(h("div", { class: "lc-detail err" }, st.error));
+      if (st.traceback) extra.push(h("pre", { class: "raw" }, st.traceback));
+      rows.push(h("li", {}, h("span", { class: "lc-t" }, `${st.t} ms`), h("b", {}, st.stage.replace("_", " ")), ...extra));
+    }
+    return h("div", {},
+      h("ol", { class: "lifecycle" }, rows),
+      h("div", { class: "two-col" },
+        rawBlock("Input as the model sent it", ev.raw_input ?? {}, true),
+        rawBlock("Input the tool ran with", t.input, true)));
+  }
+
+  waterfall(totalMs) {
+    const rows = [];
+    for (const [it, c] of Object.entries(this.timeline.llm)) if (c.end != null) rows.push({ label: `Claude call ${it}`, start: c.start, end: c.end, ttft: c.ttft, cls: "wf-llm" });
+    for (const tl of Object.values(this.timeline.tools)) if (tl.end != null) rows.push({ label: tl.name, start: tl.start, end: tl.end, cls: `wf-tool fam-${tl.family in FAMILIES ? tl.family : "unknown"}` });
+    if (!rows.length) return h("div");
+    rows.sort((a, b) => a.start - b.start);
+    const total = Math.max(totalMs || 0, ...rows.map((r) => r.end), 1);
+    const pct = (ms) => `${(100 * ms / total).toFixed(2)}%`;
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => h("span", { style: `left:${f * 100}%` }, fmtMs(Math.round(f * total))));
+    return h("div", {},
+      h("div", { class: "side-label" }, "Timeline"),
+      h("div", { class: "wf" },
+        h("div", { class: "wf-row wf-axis" }, h("span"), h("div", { class: "wf-track" }, ticks)),
+        rows.map((r) => {
+          const dur = r.end - r.start;
+          const bar = h("span", { class: `wf-bar ${r.cls}`, style: `left:${pct(r.start)};width:${pct(Math.max(dur, total / 300))}`,
+            title: `${r.label}: ${fmtMs(dur)}${r.ttft != null ? ` (first token after ${fmtMs(r.ttft)})` : ""}` },
+            r.ttft != null ? h("i", { class: "wf-wait", style: `width:${Math.min(100, 100 * r.ttft / Math.max(dur, 1)).toFixed(1)}%` }) : null);
+          return h("div", { class: "wf-row" }, h("span", { class: "wf-label", title: r.label }, r.label), h("div", { class: "wf-track" }, bar), h("span", { class: "wf-dur" }, fmtMs(dur)));
+        })),
+      h("div", { class: "wf-legend" }, h("span", {}, h("i", { class: "wf-wait-swatch" }), "waiting for first token"), h("span", {}, h("i", { class: "wf-gen-swatch" }), "generating / running")));
   }
 
   showAnswer(md, streaming) {
@@ -481,6 +581,7 @@ class Turn {
 
   finish(ev) {
     this.summaryLabel.textContent = ev.stop_reason === "error" ? "Stopped with an error" : "Steps";
+    this.timelineEl.replaceChildren(this.waterfall(ev.duration_ms));
     for (const s of Object.values(this.llm)) s.li.classList.remove("running");
     if (ev.usage) this.cost = ev.usage.cost_usd;
     this.updateSummary({ duration_ms: ev.duration_ms });
@@ -506,6 +607,14 @@ class Turn {
         h("span", {}, "cost ", h("b", {}, fmtUsd(u.cost_usd))),
         h("span", {}, "time ", h("b", {}, fmtMs(ev.duration_ms)))));
     }
+    const exportable = ev.answer && ev.stop_reason !== "error" && this.convId != null && this.runIndex != null;
+    if (exportable) {
+      const base = `/api/conversations/${encodeURIComponent(this.convId)}/runs/${this.runIndex}/export`;
+      foot.push(h("div", { class: "export" },
+        h("span", {}, "Export"),
+        h("a", { class: "btn btn-sm", href: `${base}?format=md`, download: "" }, "Markdown"),
+        h("a", { class: "btn btn-sm", href: `${base}?format=pdf`, download: "" }, "PDF")));
+    }
     this.answerFoot.replaceChildren(...foot);
     this.answerFoot.hidden = !foot.length;
     if (foot.length) this.answer.hidden = false;
@@ -517,9 +626,9 @@ function tabs(panes) {
   const id = `tabs${++tabSeq}`;
   const bar = h("div", { class: "tabs", role: "tablist" });
   const wrap = h("div", {}, bar);
-  panes.forEach(([label, content], i) => {
+  panes.forEach(([label, content, cls], i) => {
     const pane = h("div", { class: "pane", role: "tabpanel", id: `${id}-${i}`, hidden: i !== 0 }, content);
-    const btn = h("button", { type: "button", role: "tab", "aria-selected": i === 0 ? "true" : "false", "aria-controls": `${id}-${i}`, onclick: () => {
+    const btn = h("button", { type: "button", role: "tab", class: cls, "aria-selected": i === 0 ? "true" : "false", "aria-controls": `${id}-${i}`, onclick: () => {
       bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", "false"));
       wrap.querySelectorAll(".pane").forEach((p) => (p.hidden = true));
       btn.setAttribute("aria-selected", "true");
@@ -601,6 +710,9 @@ async function ask(question) {
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "conversation") {
             state.conversationId = ev.id;
+            store.set("rag.conversation", ev.id);
+            turn.convId = ev.id;
+            turn.runIndex = ev.run_index;
             $("#topbar-title").textContent = question;
           } else turn.handle(ev);
         }
@@ -618,21 +730,39 @@ async function ask(question) {
 
 async function loadConversations() {
   const list = await (await fetch("/api/conversations")).json();
-  $("#conv-list").replaceChildren(...list.map((c) => h("li", {},
-    h("button", { type: "button", "aria-current": c.id === state.conversationId ? "true" : "false", title: c.title, onclick: () => openConversation(c.id) }, c.title || "Untitled"))));
+  $("#conv-list").replaceChildren(...list.map((c) => {
+    const del = h("button", { type: "button", class: "conv-del", title: "Delete this conversation", "aria-label": `Delete ${c.title || "conversation"}` }, "×");
+    del.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!del.classList.contains("confirm")) {  // first click arms, second click deletes
+        del.classList.add("confirm"); del.textContent = "Delete?";
+        setTimeout(() => { del.classList.remove("confirm"); del.textContent = "×"; }, 3000);
+        return;
+      }
+      const res = await fetch(`/api/conversations/${encodeURIComponent(c.id)}`, { method: "DELETE" });
+      if (!res.ok) { del.textContent = "Busy"; return; }
+      if (c.id === state.conversationId) { store.set("rag.conversation", null); location.reload(); return; }
+      loadConversations();
+    });
+    return h("li", { class: "conv-item" },
+      h("button", { type: "button", class: "conv-open", "aria-current": c.id === state.conversationId ? "true" : "false", title: c.title, onclick: () => openConversation(c.id) }, c.title || "Untitled"),
+      del);
+  }));
+  return list;
 }
 
 async function openConversation(id) {
   if (state.busy) return;
   const conv = await (await fetch(`/api/conversations/${id}`)).json();
   state.conversationId = id;
+  store.set("rag.conversation", id);
   if (mobile.matches) $(".app").classList.add("sidebar-hidden");
   thread.replaceChildren();
   $("#topbar-title").textContent = conv.title;
-  for (const run of conv.runs) {
-    const turn = new Turn(run.question, { live: false });
+  conv.runs.forEach((run, runIndex) => {
+    const turn = new Turn(run.question, { live: false, convId: id, runIndex });
     for (const ev of run.events) turn.handle(ev);
-  }
+  });
   loadConversations();
   scroller.scrollTop = scroller.scrollHeight;
 }
@@ -640,10 +770,18 @@ async function openConversation(id) {
 $("#new-chat").addEventListener("click", () => {
   if (state.busy) return;
   state.conversationId = null;
+  store.set("rag.conversation", null);
   location.hash = "";
   window.location.reload();
 });
 $("#toggle-sidebar").addEventListener("click", () => $(".app").classList.toggle("sidebar-hidden"));
+const debugToggle = $("#debug-mode");
+debugToggle.checked = store.get("rag.debug") === "1";
+document.body.classList.toggle("debug", debugToggle.checked);
+debugToggle.addEventListener("change", () => {
+  document.body.classList.toggle("debug", debugToggle.checked);
+  store.set("rag.debug", debugToggle.checked ? "1" : null);
+});
 expandAll.addEventListener("change", () => document.querySelectorAll("details.tool").forEach((d) => (d.open = expandAll.checked)));
 
 // ---------------------------------------------------------------------------
@@ -694,7 +832,9 @@ async function boot() {
     $("#banner").hidden = false;
     $("#banner").replaceChildren(...problems.map((p) => h("div", {}, p)));
   }
-  loadConversations();
+  const convs = await loadConversations();
+  const last = store.get("rag.conversation");
+  if (last && convs.some((c) => c.id === last)) await openConversation(last);
   input.focus();
 }
 

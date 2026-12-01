@@ -13,6 +13,7 @@ New capabilities are new callbacks:
 * ConsoleCallback     prints every step in the terminal
 * TraceRecorder       writes a JSONL trace per run for replay/debugging
 * UsageTracker        tokens, cache hits and dollar cost per run
+* LoggingCallback     one line per step to the terminal and data/logs/rag.log
 * CitationCollector   gathers every source the tools returned and attaches
                       the de-duplicated list to the final result
 * ResultLimitGuard    an *interceptor*: clamps tool arguments before the tool
@@ -30,9 +31,10 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from rag.config import PRICES, settings
+from rag.store import to_jsonable
 
 log = logging.getLogger("rag.callbacks")
 
@@ -45,6 +47,11 @@ class ToolCall:
     input: dict
     iteration: int
     started: float = 0.0
+    raw_input: dict = field(default_factory=dict)  # exactly what the model sent
+    lifecycle: list[dict] = field(default_factory=list)  # [{stage, at, ...details}]
+
+    def stage(self, name: str, **details) -> None:
+        self.lifecycle.append({"stage": name, "at": time.time(), **{k: v for k, v in details.items() if v not in (None, {}, "")}})
 
 
 @dataclass
@@ -68,11 +75,12 @@ class AgentCallback:
 
     async def on_run_start(self, run_id: str, question: str, config: dict) -> None: ...
     async def on_llm_start(self, iteration: int, n_messages: int) -> None: ...
+    async def on_llm_request(self, iteration: int, request: dict) -> None: ...
     async def on_thinking_delta(self, iteration: int, text: str) -> None: ...
     async def on_text_delta(self, iteration: int, text: str) -> None: ...
     async def on_tool_input_start(self, iteration: int, tool_id: str, name: str) -> None: ...
     async def on_fallback(self, iteration: int, from_model: str, to_model: str) -> None: ...
-    async def on_llm_end(self, iteration: int, message: Any, duration_ms: int) -> None: ...
+    async def on_llm_end(self, iteration: int, message: Any, duration_ms: int, meta: dict | None = None) -> None: ...
     async def before_tool(self, call: ToolCall) -> None: ...
     async def on_tool_call(self, call: ToolCall) -> None: ...
     async def on_tool_result(self, call: ToolCall, output: Any, duration_ms: int, error: str | None) -> None: ...
@@ -130,7 +138,7 @@ class UsageTracker(AgentCallback):
         self.per_call: list[dict] = []
         self.model = ""
 
-    async def on_llm_end(self, iteration, message, duration_ms):
+    async def on_llm_end(self, iteration, message, duration_ms, meta=None):
         u = _usage_dict(message.usage)
         self.model = message.model
         for k in self.totals:
@@ -174,8 +182,29 @@ class ResultLimitGuard(AgentCallback):
             call.input["num_lines"] = self.max_lines
 
 
+def _llm_detail(message: Any, meta: dict | None) -> dict:
+    """Raw response details for debugging: content blocks, usage, ids, timing."""
+    meta = meta or {}
+    usage = message.usage.to_dict(mode="json") if hasattr(message.usage, "to_dict") else _usage_dict(message.usage)
+    stop_details = getattr(message, "stop_details", None)
+    return {
+        "request_id": meta.get("request_id"),
+        "message_id": getattr(message, "id", None),
+        "ttft_ms": meta.get("ttft_ms"),
+        "headers_ms": meta.get("headers_ms"),
+        "stop_details": to_jsonable(stop_details) if stop_details else None,
+        "usage_raw": usage,
+        "content": to_jsonable(list(message.content)),
+    }
+
+
+def _lifecycle(call: ToolCall, t0: float) -> list[dict]:
+    """Tool-call stages with times relative to the start of the run (ms)."""
+    return [{**{k: v for k, v in st.items() if k != "at"}, "t": int((st["at"] - t0) * 1000)} for st in call.lifecycle]
+
+
 class TraceRecorder(AgentCallback):
-    """Append every event of a run to data/traces/<run_id>.jsonl."""
+    """Append every event of a run to data/traces/<run_id>.jsonl (read by the trace browser)."""
 
     def __init__(self, directory: Path):
         self.dir = directory
@@ -189,27 +218,78 @@ class TraceRecorder(AgentCallback):
             self.f.flush()
 
     async def on_run_start(self, run_id, question, config):
+        self.t0 = time.time()
         self.f = open(self.dir / f"{run_id}.jsonl", "w")
-        self._write("run_start", run_id=run_id, question=question, config=config)
+        self._write("run_start", run_id=run_id, question=question, config=config, started_at=self.t0)
 
-    async def on_llm_end(self, iteration, message, duration_ms):
-        self._write("llm_end", iteration=iteration, stop_reason=message.stop_reason, usage=_usage_dict(message.usage),
-                    content=[b.model_dump() for b in message.content], duration_ms=duration_ms)
+    async def on_llm_request(self, iteration, request):
+        self._write("llm_request", iteration=iteration, **request)
+
+    async def on_llm_end(self, iteration, message, duration_ms, meta=None):
+        self._write("llm_end", iteration=iteration, stop_reason=message.stop_reason, model=message.model,
+                    usage=_usage_dict(message.usage), duration_ms=duration_ms, **_llm_detail(message, meta))
 
     async def on_tool_call(self, call):
-        self._write("tool_call", id=call.id, name=call.name, input=call.input)
+        self._write("tool_call", id=call.id, name=call.name, input=call.input, raw_input=call.raw_input)
 
     async def on_tool_result(self, call, output, duration_ms, error):
         self._write("tool_result", id=call.id, name=call.name, duration_ms=duration_ms, error=error,
-                    text=None if output is None else output.text)
+                    text=None if output is None else output.text, lifecycle=_lifecycle(call, self.t0))
 
     async def on_run_end(self, result):
-        self._write("run_end", answer=result.answer, extras={k: v for k, v in result.extras.items() if k != "sources"})
+        self._write("run_end", answer=result.answer, stop_reason=result.stop_reason, iterations=result.iterations,
+                    tool_calls=result.tool_calls, duration_ms=result.duration_ms, model=result.model,
+                    extras={k: v for k, v in result.extras.items() if k != "sources"})
         if self.f:
             self.f.close()
+            self.f = None
 
     async def on_error(self, error):
         self._write("error", error=repr(error))
+
+
+class LoggingCallback(AgentCallback):
+    """Server log lines: one-line summaries at INFO, full payloads at DEBUG."""
+
+    def __init__(self, logger: logging.Logger | None = None):
+        self.log = logger or logging.getLogger("rag.agent")
+        self.run_id = "-"
+
+    async def on_run_start(self, run_id, question, config):
+        self.run_id = run_id
+        self.log.info("[%s] question: %s (model=%s effort=%s)", run_id, question[:200], config.get("model"), config.get("effort"))
+
+    async def on_llm_request(self, iteration, request):
+        self.log.info("[%s] llm call %d: %d messages (%d new)", self.run_id, iteration, request["total_messages"], len(request["new_messages"]))
+        if self.log.isEnabledFor(logging.DEBUG):
+            self.log.debug("[%s] llm call %d request: %s", self.run_id, iteration,
+                           json.dumps({k: v for k, v in request.items() if k not in ("system", "tools")}, default=str)[:20000])
+
+    async def on_llm_end(self, iteration, message, duration_ms, meta=None):
+        u = _usage_dict(message.usage)
+        meta = meta or {}
+        self.log.info("[%s] llm call %d done: stop=%s in=%d cache_read=%d out=%d ttft=%sms total=%dms request_id=%s",
+                      self.run_id, iteration, message.stop_reason, u["input_tokens"], u["cache_read_input_tokens"],
+                      u["output_tokens"], meta.get("ttft_ms"), duration_ms, meta.get("request_id"))
+        if self.log.isEnabledFor(logging.DEBUG):
+            self.log.debug("[%s] llm call %d response: %s", self.run_id, iteration, json.dumps(to_jsonable(list(message.content)), default=str)[:20000])
+
+    async def on_tool_result(self, call, output, duration_ms, error):
+        args = json.dumps(call.input, ensure_ascii=False)[:300]
+        if error:
+            self.log.warning("[%s] tool %s(%s) failed after %dms: %s", self.run_id, call.name, args, duration_ms, error)
+        else:
+            self.log.info("[%s] tool %s(%s) ok in %dms, %d chars", self.run_id, call.name, args, duration_ms, len(output.text))
+        if self.log.isEnabledFor(logging.DEBUG):
+            self.log.debug("[%s] tool %s lifecycle: %s", self.run_id, call.name, json.dumps(_lifecycle(call, call.lifecycle[0]["at"] if call.lifecycle else time.time()), default=str))
+
+    async def on_run_end(self, result):
+        u = result.extras.get("usage", {})
+        self.log.info("[%s] done: stop=%s llm_calls=%d tool_calls=%d %dms $%.4f", self.run_id, result.stop_reason,
+                      result.iterations, result.tool_calls, result.duration_ms, u.get("cost_usd", 0))
+
+    async def on_error(self, error):
+        self.log.error("[%s] run failed: %r", self.run_id, error, exc_info=error)
 
 
 # ---------------------------------------------------------------------------
@@ -218,20 +298,33 @@ class TraceRecorder(AgentCallback):
 
 
 class StreamingCallback(AgentCallback):
-    """Turns hooks into JSON events on an asyncio.Queue (served as SSE)."""
+    """Turns hooks into JSON events on an asyncio.Queue (served as SSE).
 
-    def __init__(self, queue: asyncio.Queue):
+    `sink`, if given, also receives every event synchronously, before it is
+    queued. The server uses it to build the stored copy of the run, so the
+    record is complete the moment the run finishes.
+    """
+
+    def __init__(self, queue: asyncio.Queue, sink: Callable[[dict], None] | None = None):
         self.q = queue
+        self.sink = sink
         self.t0 = time.time()
 
     async def _put(self, type_: str, **data):
-        await self.q.put({"type": type_, "t": int((time.time() - self.t0) * 1000), **data})
+        ev = {"type": type_, "t": int((time.time() - self.t0) * 1000), **data}
+        if self.sink:
+            self.sink(ev)
+        await self.q.put(ev)
 
     async def on_run_start(self, run_id, question, config):
+        self.t0 = time.time()
         await self._put("run_start", run_id=run_id, question=question, config=config)
 
     async def on_llm_start(self, iteration, n_messages):
         await self._put("llm_start", iteration=iteration, n_messages=n_messages)
+
+    async def on_llm_request(self, iteration, request):
+        await self._put("llm_request", iteration=iteration, **to_jsonable(request))
 
     async def on_thinking_delta(self, iteration, text):
         await self._put("thinking_delta", iteration=iteration, text=text)
@@ -245,17 +338,19 @@ class StreamingCallback(AgentCallback):
     async def on_fallback(self, iteration, from_model, to_model):
         await self._put("fallback", iteration=iteration, from_model=from_model, to_model=to_model)
 
-    async def on_llm_end(self, iteration, message, duration_ms):
+    async def on_llm_end(self, iteration, message, duration_ms, meta=None):
         u = _usage_dict(message.usage)
         await self._put("llm_end", iteration=iteration, stop_reason=message.stop_reason, model=message.model,
-                        usage=u, cost_usd=round(cost_usd(message.model, u), 5), duration_ms=duration_ms)
+                        usage=u, cost_usd=round(cost_usd(message.model, u), 5), duration_ms=duration_ms,
+                        debug=_llm_detail(message, meta))
 
     async def on_tool_call(self, call):
         await self._put("tool_call", id=call.id, name=call.name, family=call.family, input=call.input, iteration=call.iteration)
 
     async def on_tool_result(self, call, output, duration_ms, error):
         await self._put("tool_result", id=call.id, name=call.name, family=call.family, duration_ms=duration_ms, error=error,
-                        text=None if output is None else output.text, data=None if output is None else output.data)
+                        text=None if output is None else output.text, data=None if output is None else output.data,
+                        raw_input=call.raw_input, lifecycle=_lifecycle(call, self.t0))
 
     async def on_run_end(self, result):
         await self._put("run_end", answer=result.answer, stop_reason=result.stop_reason, iterations=result.iterations,
@@ -294,7 +389,7 @@ class ConsoleCallback(AgentCallback):
             self.mode = "text"
         self._w(text)
 
-    async def on_llm_end(self, iteration, message, duration_ms):
+    async def on_llm_end(self, iteration, message, duration_ms, meta=None):
         u = _usage_dict(message.usage)
         self._w(f"{self.RESET}\n{self.DIM}   stop={message.stop_reason} in={u['input_tokens']} cache_read={u['cache_read_input_tokens']} out={u['output_tokens']} {duration_ms}ms{self.RESET}\n")
 

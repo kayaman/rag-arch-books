@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 
 
@@ -24,6 +25,11 @@ def main() -> None:
     p_ask.add_argument("--effort", default=None)
 
     args = parser.parse_args()
+
+    from rag.logs import setup_logging
+
+    # The terminal `ask` already prints every step, so keep its log output quiet.
+    setup_logging("warning" if args.cmd == "ask" and "RAG_LOG_LEVEL" not in os.environ else None)
 
     if args.cmd == "ingest":
         from rag.ingest.pipeline import run

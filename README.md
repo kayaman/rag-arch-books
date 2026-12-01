@@ -72,6 +72,16 @@ To add a feature such as a budget cap, a tool-call allowlist or a metrics export
 
 A typical question costs about $0.10–0.30 at medium effort.
 
+## Saved conversations
+
+Conversations are stored in `data/rag.db` (SQLite) after every answer. They survive server restarts: the sidebar lists them, the page reopens the last one, and you can keep asking follow-ups (the full Claude message history is saved exactly as the API returned it). Hover a conversation and click **×** twice to delete it.
+
+## Debugging
+
+- **Debug toggle** (top bar). Each Claude call gets **Request** (parameters, system prompt and tool schemas on the first call, then only the messages added since the previous call) and **Response** panels (request id, message id, time to first token, stop details, raw usage, raw content blocks). Each tool card gets a **Lifecycle** tab: when the model started writing the call, validation, interceptor changes, execution, result size, and the traceback on failure, plus the input as the model sent it next to the input the tool ran with. A **timeline** waterfall at the end of each answer shows where the time went.
+- **Trace browser** at `/traces`: every run in `data/traces/*.jsonl`, filterable, with each event expandable to raw JSON. Runs link directly as `/traces#<run-id>`.
+- **Server logs**: one line per step in the terminal and in `data/logs/rag.log` (rotated, 5 × 5 MB). `RAG_LOG_LEVEL=debug uv run rag serve` adds the full request and response payloads.
+
 ## Layout
 
 ```
@@ -87,4 +97,4 @@ data/                  pdfs/ · library/ · index/ · traces/   (gitignored)
 tests/test_core.py
 ```
 
-Citations like `[Building Microservices, p. 212]` in answers become links that open the PDF at that page. Clicking a node in a graph result fills in a follow-up question about it. Conversations are kept in server memory, so they're lost on restart.
+Citations like `[Building Microservices, p. 212]` in answers become links that open the PDF at that page. Each finished answer has **Export → Markdown / PDF** buttons: the file contains the question, the answer with its citations, the sources grouped by book with pages, and the searches that produced it (`GET /api/conversations/<id>/runs/<n>/export?format=md|pdf`). Clicking a node in a graph result fills in a follow-up question about it. Conversations are kept in server memory, so they're lost on restart.

@@ -85,9 +85,9 @@ code, pre, .mono { font-family: var(--mono); font-size: var(--t-sm); }
 .side-label { font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin-bottom: var(--s2); }
 .conversations { flex: 1; min-height: 80px; }
 .conversations ul, .legend { list-style: none; margin: 0; padding: 0; }
-.conversations li button { width: 100%; text-align: left; background: none; border: 0; padding: var(--s2) var(--s2); border-radius: var(--r-sm); cursor: pointer; font-size: var(--t-sm); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.conversations li button:hover { background: var(--surface); color: var(--text); }
-.conversations li button[aria-current="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
+.conversations .conv-open { width: 100%; text-align: left; background: none; border: 0; padding: var(--s2) var(--s2); border-radius: var(--r-sm); cursor: pointer; font-size: var(--t-sm); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conversations .conv-open:hover { background: var(--surface); color: var(--text); }
+.conversations .conv-open[aria-current="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
 .legend li { display: flex; gap: var(--s2); align-items: baseline; font-size: var(--t-sm); color: var(--text-2); padding: 2px 0; }
 .legend .tools { font-size: var(--t-xs); color: var(--text-3); font-family: var(--mono); }
 .stats { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--s3); margin: 0; font-size: var(--t-sm); }
@@ -279,3 +279,53 @@ pre.raw { margin: 0; white-space: pre-wrap; word-break: break-word; background: 
   .llm-head .meta { flex-basis: 100%; justify-content: flex-start; margin-left: 0; }
   .tool-args { display: none; }
 }
+
+/* ---------------------------------------------------------------- export */
+.export { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-xs); color: var(--text-3); }
+.btn-sm { min-height: 28px; padding: var(--s1) var(--s3); font-size: var(--t-sm); text-decoration: none; color: var(--text); display: inline-flex; align-items: center; }
+
+/* ---------------------------------------------------------------- debug mode */
+body:not(.debug) .dbg { display: none !important; }
+.tabs button.dbg { color: var(--f-vector); }
+.llm-debug { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); }
+.dbg-panel { border: 1px dashed var(--border-strong); border-radius: var(--r-sm); padding: var(--s2) var(--s3); background: var(--surface); }
+.dbg-panel > summary { cursor: pointer; font-size: var(--t-xs); font-weight: 600; color: var(--f-vector); text-transform: uppercase; letter-spacing: .06em; }
+.dbg-panel[open] > summary { margin-bottom: var(--s2); }
+.raw-block { margin-top: var(--s2); }
+.raw-block > summary { cursor: pointer; font-size: var(--t-xs); color: var(--text-2); }
+.raw-block > pre { margin-top: var(--s1); }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s3); }
+.lifecycle { list-style: none; margin: 0 0 var(--s3); padding: 0; border-left: 2px solid var(--border); }
+.lifecycle li { padding: 2px 0 6px var(--s3); position: relative; font-size: var(--t-sm); }
+.lifecycle li::before { content: ""; position: absolute; left: -5px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--fam, var(--text-3)); }
+.lc-t { display: inline-block; min-width: 64px; color: var(--text-3); font-variant-numeric: tabular-nums; font-size: var(--t-xs); }
+.lc-detail { font-family: var(--mono); font-size: var(--t-xs); color: var(--text-2); margin-left: 64px; }
+.lc-detail.err { color: var(--danger); }
+
+/* timeline waterfall */
+.timeline { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px dashed var(--border-strong); }
+.wf { display: flex; flex-direction: column; gap: 3px; }
+.wf-row { display: grid; grid-template-columns: 150px 1fr 64px; gap: var(--s2); align-items: center; font-size: var(--t-xs); }
+.wf-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); color: var(--text-2); }
+.wf-dur { text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.wf-track { position: relative; height: 14px; background: var(--surface-2); border-radius: 3px; }
+.wf-axis .wf-track { background: none; height: 16px; }
+.wf-axis .wf-track span { position: absolute; transform: translateX(-50%); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-axis .wf-track span:first-child { transform: none; }
+.wf-axis .wf-track span:last-child { transform: translateX(-100%); }
+.wf-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; background: var(--fam, var(--accent)); overflow: hidden; min-width: 2px; }
+.wf-llm { background: var(--accent); }
+.wf-wait, .wf-wait-swatch { display: block; height: 100%; background: repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 3px, transparent 3px 6px); }
+.wf-legend { display: flex; gap: var(--s4); margin-top: var(--s2); font-size: var(--t-xs); color: var(--text-3); }
+.wf-legend i { display: inline-block; width: 18px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; background-color: var(--accent); }
+
+/* sidebar: conversations with delete, debugging links */
+.conv-item { display: flex; align-items: center; gap: 2px; }
+.conv-item .conv-open { flex: 1; min-width: 0; }
+.conv-del { background: none; border: 0; color: var(--text-3); cursor: pointer; border-radius: var(--r-sm); padding: 2px 6px; font-size: var(--t-sm); opacity: 0; }
+.conv-item:hover .conv-del, .conv-del:focus-visible, .conv-del.confirm { opacity: 1; }
+.conv-del:hover, .conv-del.confirm { color: var(--danger); background: var(--danger-soft); }
+.side-link { display: block; font-size: var(--t-sm); color: var(--accent); text-decoration: none; padding: 2px 0; }
+.side-link:hover { text-decoration: underline; }
+.side-note { font-size: var(--t-xs); color: var(--text-3); margin-top: var(--s1); }
+@media (hover: none) { .conv-del { opacity: 1; } }
