@@ -73,6 +73,22 @@ To add a feature such as a budget cap, a tool-call allowlist or a metrics export
 
 A typical question costs about $0.10–0.30 at medium effort.
 
+## Adding a book
+
+Click **Add a book…** in the sidebar, or drop a PDF anywhere on the page. A card in the chat shows each ingestion step live as the server works:
+
+1. **Upload**, with a progress bar.
+2. **Check the PDF**: it must open, have no password and have a text layer, and not already be in the library.
+3. **Extract text and structure**, page by page, then show the outline it found.
+4. **Parse the back-of-book index.**
+5. **Write chapter files.**
+6. **Split into chunks**, with a sample.
+7. **Rebuild the concept graph**, showing concepts and edges before and after, and what the book adds.
+8. **Embed new chunks**, batch by batch.
+9. **Reload the search indexes.** The book is searchable without a restart, and **Ask about this book** starts a question.
+
+Each book's extraction is cached in `data/index/books/`, so adding a book extracts only that PDF, and only its chunks are sent to Voyage. A typical book is ready in a few seconds. A PDF that can't be read is removed again rather than kept. Reloading the page mid-run picks the progress back up (`GET /api/jobs`, `GET /api/jobs/<id>/events`). From the terminal, put the PDF in `data/pdfs/` and run `uv run rag ingest`.
+
 ## Web search (from scratch)
 
 `web_search` gets result URLs from DuckDuckGo's plain-HTML results page (no API key), then does the rest itself (`src/rag/search/websearch.py`): fetches the top pages in parallel, extracts readable text from the HTML with the standard-library parser (dropping navigation, scripts and footers), packs paragraphs into passages and ranks them against the query with the same BM25 as the library. `fetch_url` reads one page the same way.
@@ -83,6 +99,22 @@ A typical question costs about $0.10–0.30 at medium effort.
 - Fetched pages are cached for a day in `data/web_cache/`.
 - If DuckDuckGo rate-limits, the tool reports an error; it never tries to get around the block.
 - Toggle it per question with **Web** next to Effort, or disable it by default with `RAG_WEB_SEARCH=0`.
+
+## MCP server
+
+The same ten search tools the chat agent uses are also served over MCP (streamable HTTP), so any MCP client can search the library: Claude Code, Claude Desktop, or your own agent.
+
+```bash
+uv run rag mcp                              # http://localhost:8765/mcp, every tool
+uv run rag mcp --only keyword,hybrid,graph  # only some families: keyword vector hybrid graph structure web
+claude mcp add --transport http library http://localhost:8765/mcp
+```
+
+- **Same tools.** The schemas, input validation and result text are the agent's own (`agent/tools.py`). Each result also carries its citations as structured `sources`. All tools are marked read-only; `web_search` and `fetch_url` are marked open-world.
+- **Stateless JSON.** Each call is a single POST with a JSON response. There are no sessions or streams. `GET /health` reports the loaded index.
+- **Stays current.** When a book is added from the chat UI, the next MCP call notices the new `manifest.json` and reloads the indexes.
+- **Local by default.** It binds to 127.0.0.1 with DNS-rebinding protection. The tools return the books' text, so binding elsewhere (`--host 0.0.0.0`) requires a bearer token: set `RAG_MCP_TOKEN` (or pass `--token`), then add `--header "Authorization: Bearer $RAG_MCP_TOKEN"` to `claude mcp add`.
+- **API keys.** Vector and hybrid search embed the query with Voyage, so they need `VOYAGE_API_KEY`. The other tools are fully local. Web search follows `RAG_WEB_SEARCH`.
 
 ## Saved conversations
 
@@ -103,10 +135,11 @@ src/rag/
   ingest/              extract · library · chunking · index_terms · graph_build · embed · pipeline
   search/              corpus · keyword (BM25) · vector · hybrid (RRF) · graph · structure
   agent/               tools · callbacks · loop · prompts · runner
-  server.py            FastAPI: /api/chat (SSE), /api/info, /api/conversations, /pdf/<slug>
+  server.py            FastAPI: /api/chat (SSE), /api/info, /api/conversations, /api/books, /pdf/<slug>
+  mcp_server.py        the search tools as an MCP server (streamable HTTP)
   web/                 index.html · styles.css · app.js (no build step; marked + DOMPurify vendored)
 data/                  pdfs/ · library/ · index/ · traces/   (gitignored)
 tests/test_core.py
 ```
 
-Citations like `[Building Microservices, p. 212]` in answers become links that open the PDF at that page. Each finished answer has **Export → Markdown / PDF** buttons: the file contains the question, the answer with its citations, the sources grouped by book with pages, and the searches that produced it (`GET /api/conversations/<id>/runs/<n>/export?format=md|pdf`). Clicking a node in a graph result fills in a follow-up question about it. Conversations are kept in server memory, so they're lost on restart.
+Citations like `[Building Microservices, p. 212]` in answers become links that open the PDF at that page. Each finished answer has **Export → Markdown / PDF** buttons: the file contains the question, the answer with its citations, the sources grouped by book with pages, and the searches that produced it (`GET /api/conversations/<id>/runs/<n>/export?format=md|pdf`). Clicking a node in a graph result fills in a follow-up question about it.

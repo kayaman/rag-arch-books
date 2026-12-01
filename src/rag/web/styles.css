@@ -336,3 +336,34 @@ body:not(.debug) .dbg { display: none !important; }
 /* web search */
 .effort input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
 .md a.ext::after { content: "↗"; font-size: .8em; margin-left: 1px; }
+
+/* ---------------------------------------------------------------- adding a book */
+.ingest-head { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); font-size: var(--t-sm); color: var(--text-2); }
+.ingest-head .label { font-weight: 600; color: var(--text); }
+.ingest-head .meta { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pill { font-size: var(--t-xs); font-weight: 600; padding: 1px var(--s2); border-radius: 999px; background: var(--f-llm-soft); color: var(--text-2); }
+.pill.ok { background: var(--accent-soft); color: var(--accent); }
+.pill.err { background: var(--danger-soft); color: var(--danger); }
+.step.fam-ok { --fam: var(--ok); --fam-soft: var(--accent-soft); }
+.step.fam-ok .step-dot { background: var(--ok); }
+.step.fam-err { --fam: var(--danger); --fam-soft: var(--danger-soft); }
+.step.fam-err .step-msg { color: var(--danger); }
+.step.fam-skip { --fam: var(--border-strong); }
+.step.fam-skip .step-msg { color: var(--text-3); }
+.step-msg { color: var(--text-2); font-size: var(--t-sm); min-width: 0; }
+.progress { position: relative; height: 18px; border-radius: 4px; background: var(--surface-2); margin: var(--s2) 0; overflow: hidden; }
+.progress > i { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft); border-right: 2px solid var(--accent); transition: width .15s linear; }
+.progress-label { position: relative; padding: 0 var(--s2); font-size: var(--t-xs); line-height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .progress > i { transition: none; } }
+.step-logs { font-family: var(--mono); font-size: var(--t-xs); color: var(--text-3); }
+.step-detail { margin-top: var(--s2); display: flex; flex-direction: column; gap: var(--s2); }
+.step-detail .kv { margin-bottom: 0; }
+.outline { margin: 0; padding-left: var(--s5); font-size: var(--t-sm); max-height: 220px; overflow: auto; }
+.outline li { display: flex; gap: var(--s3); }
+.outline li .meta { margin-left: auto; color: var(--text-3); font-size: var(--t-xs); white-space: nowrap; }
+.chunk-sample { background: var(--surface-2); border-radius: var(--r-sm); padding: var(--s2) var(--s3); }
+.ingest-foot { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.ingest-done { font-size: var(--t-md); }
+body.dropping::after { content: "Drop the PDF to add it to the library"; position: fixed; inset: 12px; z-index: 50; display: grid; place-items: center;
+  border: 3px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--accent);
+  font-size: var(--t-xl); font-weight: 600; pointer-events: none; }

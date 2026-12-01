@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -23,6 +23,7 @@ from rag.agent.runner import default_callbacks
 from rag.agent.tools import Toolkit
 from rag.config import settings
 from rag.export import answer_markdown, markdown_to_pdf
+from rag.ingest.jobs import MAX_UPLOAD_BYTES, JobManager, UploadError
 from rag.logs import setup_logging
 from rag.store import Store
 from rag.text import slugify
@@ -36,6 +37,7 @@ log = logging.getLogger("rag.server")
 class State:
     toolkit: Toolkit
     store: Store
+    jobs: JobManager
     conversations: dict[str, Conversation] = {}
     ui_runs: dict[str, list[dict]] = {}  # conversation id -> [{question, effort, asked_at, events}]
     locks: dict[str, asyncio.Lock] = {}
@@ -49,6 +51,7 @@ async def lifespan(app: FastAPI):
     setup_logging()
     state.toolkit = await asyncio.to_thread(Toolkit.load, log.info)
     state.store = Store(settings.data_dir / "rag.db")
+    state.jobs = JobManager(on_ready=_reload_toolkit)
     convs, runs = state.store.load()
     for c in convs:
         state.conversations[c["id"]] = Conversation(id=c["id"], messages=c["messages"], title=c["title"], created=c["created"])
@@ -69,6 +72,56 @@ async def index():
 @app.get("/traces")
 async def traces_page():
     return FileResponse(WEB_DIR / "traces.html")
+
+
+def _reload_toolkit(log) -> dict:
+    """Build fresh search indexes from data/ and swap them in (runs in the ingest thread).
+
+    Requests already running keep the toolkit they started with; new ones get the new one.
+    """
+    tk = Toolkit.load(log)
+    state.toolkit = tk
+    st = tk.stats()
+    return {"books": st["books"], "chunks": st["chunks"], "bm25_vocabulary": st["bm25_vocabulary"],
+            "vectors": st["vector_index"]["shape"] if st["vector_index"] else None,
+            "concepts": st["graph"]["concepts"], "edges": st["graph"]["edges"]}
+
+
+@app.post("/api/books")
+async def add_book(request: Request, filename: str = "book.pdf"):
+    """Upload a PDF (raw request body) and start adding it to the library."""
+    if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"the file is larger than {MAX_UPLOAD_BYTES // 2**20} MB")
+    data = await request.body()
+    try:
+        job = state.jobs.start(data, filename)
+    except UploadError as e:
+        raise HTTPException(409 if "another book" in str(e) else 400, str(e)) from None
+    return job.summary()
+
+
+@app.get("/api/jobs")
+async def list_jobs():
+    return [j.summary() for j in sorted(state.jobs.jobs.values(), key=lambda j: -j.created)]
+
+
+@app.get("/api/jobs/{job_id}/events")
+async def job_events(job_id: str):
+    job = state.jobs.jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "no such job")
+
+    async def stream():
+        q = state.jobs.subscribe(job)
+        try:
+            yield _sse({"type": "job", **job.summary()})
+            while (ev := await q.get()) is not None:
+                yield _sse(ev)
+            yield _sse({"type": "job", **job.summary()})
+        finally:
+            state.jobs.unsubscribe(job, q)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/info")

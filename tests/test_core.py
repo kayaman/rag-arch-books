@@ -316,3 +316,142 @@ def test_export_lists_web_sources():
     run["events"][-1]["sources"].append({"book_title": "Strangler Fig", "url": "https://martinfowler.com/x", "web": True})
     md = answer_markdown(run)
     assert "## Web sources\n\n- [Strangler Fig](https://martinfowler.com/x)" in md
+
+
+# --- adding a book: PDF checks, progress events, extraction cache -------------------
+
+import pymupdf as _pymupdf
+
+from rag.ingest import pipeline as _pipeline
+from rag.ingest.jobs import JobManager, UploadError, inspect_pdf, safe_filename
+from rag.ingest.progress import Progress
+
+
+def make_book(path, title, chapters, with_text=True):
+    """A small real PDF: one page per chapter, page-number footers, an outline and an index page."""
+    doc = _pymupdf.open()
+    toc = []
+    for i, (name, body) in enumerate(chapters, 1):
+        page = doc.new_page()
+        if with_text:
+            page.insert_textbox(_pymupdf.Rect(72, 72, 540, 700), f"{name}\n\n{body}", fontsize=11)
+            page.insert_text((72, 760), f"{i} | {title}", fontsize=8)
+        toc.append([1, f"Chapter {i}. {name}", i])
+    index = doc.new_page()
+    if with_text:
+        index.insert_text((72, 100), "Index", fontsize=14)
+    toc.append([1, "Index", len(chapters) + 1])
+    doc.set_toc(toc)
+    doc.set_metadata({"title": title})
+    doc.save(path)
+
+
+SAGA_TEXT = ("A saga coordinates a long business transaction as a sequence of local transactions. "
+             "Each step publishes an event, and failures are undone by compensating transactions. ") * 12
+
+
+def test_inspect_pdf_accepts_books_and_rejects_scans_and_non_pdfs(tmp_path):
+    make_book(tmp_path / "ok.pdf", "Saga Notes", [("Sagas", SAGA_TEXT), ("Outbox", SAGA_TEXT)])
+    info = inspect_pdf(tmp_path / "ok.pdf")
+    assert (info["title"], info["pages"], info["outline_entries"], info["has_index"]) == ("Saga Notes", 3, 3, True)
+    make_book(tmp_path / "scan.pdf", "Scan", [("A", ""), ("B", "")], with_text=False)
+    with pytest.raises(UploadError, match="text layer"):
+        inspect_pdf(tmp_path / "scan.pdf")
+    with pytest.raises(UploadError, match="isn't a PDF"):
+        JobManager(on_ready=lambda log: {}).start(b"hello", "notes.txt")
+    assert safe_filename("../../My Book (2nd ed).PDF") == "My-Book-2nd-ed.pdf"
+
+
+def test_pipeline_reports_steps_and_details_for_the_new_book_and_caches_extraction(tmp_path):
+    pdfs, index, lib = tmp_path / "pdfs", tmp_path / "index", tmp_path / "library"
+    pdfs.mkdir()
+    make_book(pdfs / "a.pdf", "Event Patterns", [("Sagas", SAGA_TEXT), ("Outbox", SAGA_TEXT)])
+    _pipeline.run(embed=False, progress=Progress(), pdf_dir=pdfs, index_dir=index, library_dir=lib)
+
+    make_book(pdfs / "b.pdf", "Saga Handbook", [("Choreography", SAGA_TEXT), ("Orchestration", SAGA_TEXT)])
+    events = []
+    m = _pipeline.run(embed=False, progress=Progress(events.append), focus=pdfs / "b.pdf",
+                      pdf_dir=pdfs, index_dir=index, library_dir=lib)
+    done = {e["step"]: e for e in events if e["type"] == "step" and e["status"] != "running"}
+    assert list(done) == ["extract", "index_terms", "library", "chunk", "graph", "embed"]
+    assert m["focus"] == "saga-handbook" and len(m["books"]) == 2
+    assert done["extract"]["detail"]["from_cache"] == 1  # only the new PDF was extracted
+    assert done["extract"]["detail"]["focus"]["outline"][0]["title"] == "Chapter 1. Choreography"
+    assert any(e["type"] == "progress" and e["step"] == "extract" and e["done"] == e["total"] for e in events)
+    assert done["library"]["detail"]["folder"] == "saga-handbook/"
+    assert done["chunk"]["detail"]["book_chunks"] >= 2
+    assert done["embed"]["status"] == "skipped"
+    assert (lib / "saga-handbook" / "README.md").exists()
+
+
+def test_index_parser_ignores_running_heads():
+    from rag.ingest.index_terms import _RUNNING_HEAD
+
+    assert all(_RUNNING_HEAD.search(t) for t in ["Index | 539", "540 | Index", "8 | Library RAG Field Guide"])
+    assert not any(_RUNNING_HEAD.search(t) for t in ["sagas, 212, 232-260", "pipes | filters, 12", "Conway's Law, 55"])
+
+
+# --- MCP server ---------------------------------------------------------------
+import asyncio as _asyncio
+
+from mcp import Client as _McpClient
+
+from rag import mcp_server as _mcp
+from rag.agent.tools import Tool, ToolOutput, _schema
+
+
+class _FakeToolkit:
+    def __init__(self, tag="v1"):
+        def search(query, k=8):
+            if query == "boom":
+                raise RuntimeError("index missing")
+            return ToolOutput(f"{tag}: {k} hits for {query}", sources=[{"book": "b", "page_start": 3}])
+
+        schema = _schema({"query": {"type": "string"}, "k": {"type": "integer", "minimum": 1, "maximum": 20}}, ["query"])
+        self.tools = {t.name: t for t in [Tool("keyword_search", "keyword", "BM25", schema, search),
+                                          Tool("web_search", "web", "web", schema, search)]}
+
+    def stats(self):
+        return {"books": 1, "chunks": 2, "graph": {"concepts": 3}}
+
+
+def test_mcp_server_serves_toolkit_tools_with_validation_and_family_filter(tmp_path, monkeypatch):
+    live = _mcp.LiveToolkit(_FakeToolkit(), manifest=tmp_path / "manifest.json")
+    server = _mcp.build_server(live, families=["keyword"])
+
+    async def go():
+        async with _McpClient(server) as c:
+            tools = (await c.list_tools()).tools
+            assert [t.name for t in tools] == ["keyword_search"]  # web filtered out
+            assert tools[0].annotations.read_only_hint and tools[0].input_schema["required"] == ["query"]
+            ok = await c.call_tool("keyword_search", {"query": "saga", "k": "50"})
+            assert not ok.is_error and ok.content[0].text == "v1: 20 hits for saga"  # coerced and clamped
+            assert ok.structured_content == {"sources": [{"book": "b", "page_start": 3}]}
+            assert (await c.call_tool("keyword_search", {"q": "x"})).is_error
+            assert "index missing" in (await c.call_tool("keyword_search", {"query": "boom"})).content[0].text
+            assert (await c.call_tool("web_search", {"query": "x"})).is_error
+
+            # A book added from the UI rewrites manifest.json: the next call reloads.
+            monkeypatch.setattr(_mcp.Toolkit, "load", classmethod(lambda cls, log=None: _FakeToolkit("v2")))
+            (tmp_path / "manifest.json").write_text("{}")
+            assert (await c.call_tool("keyword_search", {"query": "saga"})).content[0].text.startswith("v2:")
+
+    _asyncio.run(go())
+
+
+def test_mcp_http_requires_a_token_off_localhost():
+    with pytest.raises(SystemExit):
+        _mcp.make_app("0.0.0.0", live=object())
+
+    sent = []
+
+    async def app(scope, receive, send):
+        sent.append("app")
+
+    async def send(msg):
+        sent.append(msg.get("status"))
+
+    guard = _mcp.BearerAuth(app, "tok")
+    for headers in ([], [(b"authorization", b"Bearer nope")], [(b"authorization", b"Bearer tok")]):
+        _asyncio.run(guard({"type": "http", "path": "/mcp", "headers": headers}, None, send))
+    assert [s for s in sent if s] == [401, 401, "app"]

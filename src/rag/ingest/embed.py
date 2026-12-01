@@ -156,17 +156,18 @@ async def _embed_with_retry(client, texts: list[str], log) -> tuple[list[list[fl
     raise AssertionError("unreachable")
 
 
-async def _embed_missing(chunks: list[Chunk], keys: list[str], cache: EmbeddingCache, log) -> None:
+async def _embed_missing(chunks: list[Chunk], keys: list[str], cache: EmbeddingCache, log, on_progress=None) -> dict:
     import voyageai
 
     todo = [i for i, k in enumerate(keys) if k not in cache.index]
     # The same text can appear twice (identical chunks); embed each key once.
     seen: set[str] = set()
     todo = [i for i in todo if not (keys[i] in seen or seen.add(keys[i]))]
-    log(f"embeddings: {len(chunks) - len(todo)} cached, {len(todo)} to embed with {settings.voyage_model} "
+    stats = {"total": len(chunks), "cached": len(chunks) - len(todo), "embedded": 0, "tokens": 0, "model": settings.voyage_model}
+    log(f"embeddings: {stats['cached']} cached, {len(todo)} to embed with {settings.voyage_model} "
         f"({settings.embed_concurrency} requests in parallel)")
     if not todo:
-        return
+        return stats
 
     texts = [chunks[i].embedding_text() for i in todo]
     batches = make_batches(texts, settings.embed_batch_size)
@@ -187,12 +188,20 @@ async def _embed_missing(chunks: list[Chunk], keys: list[str], cache: EmbeddingC
         tokens += n
         rate = done / max(time.time() - t0, 1e-6)
         log(f"  embedded {done}/{len(todo)} ({tokens:,} tokens, {rate:.0f} chunks/s, ~{(len(todo) - done) / rate:.0f}s left)")
+        if on_progress:
+            on_progress(done, len(todo), tokens)
+    stats.update(embedded=done, tokens=tokens, requests=len(batches))
+    return stats
 
 
-def embed_chunks(chunks: list[Chunk], out_dir: Path, log=print) -> np.ndarray:
+def embed_chunks(chunks: list[Chunk], out_dir: Path, log=print, on_progress=None) -> tuple[np.ndarray, dict]:
+    """Vectors for all chunks (row-aligned) and stats: cached / embedded / tokens.
+
+    `on_progress(done, total, tokens)` is called after each batch that had to be embedded.
+    """
     if not os.environ.get("VOYAGE_API_KEY"):
         raise RuntimeError("VOYAGE_API_KEY is not set (put it in .env). Skipping the vector index.")
     keys = [_key(c.embedding_text()) for c in chunks]
     with EmbeddingCache(out_dir / "embedding_cache", settings.embedding_dim) as cache:
-        asyncio.run(_embed_missing(chunks, keys, cache, log))
-        return cache.get_many(keys)
+        stats = asyncio.run(_embed_missing(chunks, keys, cache, log, on_progress))
+        return cache.get_many(keys), stats

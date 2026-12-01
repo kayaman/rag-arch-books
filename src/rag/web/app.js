@@ -683,6 +683,184 @@ function tabs(panes) {
 }
 
 // ---------------------------------------------------------------------------
+// Adding a book: upload, then watch every ingestion step live
+// ---------------------------------------------------------------------------
+const STEP_TITLES = {
+  upload: "Upload", validate: "Check the PDF", extract: "Extract text and structure", index_terms: "Parse the back-of-book index",
+  library: "Write chapter files", chunk: "Split into chunks", graph: "Rebuild the concept graph", embed: "Embed new chunks", reload: "Reload the search indexes",
+};
+const fmtBytes = (n) => (n > 1e6 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+const kv = (pairs) => h("div", { class: "kv" }, pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => h("span", {}, `${k} `, h("b", {}, v))));
+
+const STEP_DETAIL = {
+  validate: (d) => kv([["title", d.title], ["author", d.author], ["pages", d.pages], ["size", d.size && fmtBytes(d.size)],
+    ["outline entries", d.outline_entries], ["back-of-book index", d.has_index ? "yes" : "not found"], ["saved as", d.file]]),
+  extract: (d) => {
+    const f = d.focus;
+    if (!f) return kv([["books", d.books], ["from cache", d.from_cache]]);
+    return h("div", {},
+      kv([["units", f.units], ["sections", f.sections], ["paragraphs", fmtNum(f.paragraphs)],
+        ["page offset", f.page_offset != null ? `PDF = printed + ${f.page_offset}` : "not detected"], ["index starts", f.index_page && `PDF p. ${f.index_page}`],
+        ["other books", `${d.from_cache} loaded from cache`]]),
+      h("div", { class: "side-label" }, "Outline found"),
+      h("ol", { class: "outline" }, f.outline.map((u) => h("li", {}, h("span", {}, u.title), h("span", { class: "meta" }, `pp. ${u.pages[0]}–${u.pages[1]}${u.part ? ` · ${u.part}` : ""}`)))));
+  },
+  index_terms: (d) => d.entries == null ? null : h("div", {}, kv([["entries", fmtNum(d.entries)], ["with pages", fmtNum(d.with_pages)]]),
+    h("div", { class: "chips" }, (d.sample || []).map((t) => h("span", { class: "chip" }, t)))),
+  library: (d) => d.files ? h("div", {}, kv([["folder", `library/${d.folder}`], ["files", d.files.length]]),
+    h("ul", { class: "tree" }, d.files.slice(0, 14).map((f) => h("li", {}, `📄 ${f.split("/").slice(1).join("/")}`)), d.files.length > 14 ? h("li", {}, `… ${d.files.length - 14} more`) : null)) : null,
+  chunk: (d) => h("div", {}, kv([["this book", d.book_chunks != null ? fmtNum(d.book_chunks) : null], ["median words", d.book_median_words ?? d.median_words],
+    ["library total", fmtNum(d.total)]]),
+    d.sample ? h("div", { class: "chunk-sample" }, h("div", { class: "hit-path" }, `${d.sample.header} · pp. ${d.sample.pages[0]}–${d.sample.pages[1]}`), h("p", { class: "snippet clamped" }, d.sample.text)) : null),
+  graph: (d) => h("div", {}, kv([["concepts", `${fmtNum(d.concepts_before)} → ${fmtNum(d.concepts_after)}`], ["edges", `${fmtNum(d.edges_before)} → ${fmtNum(d.edges_after)}`],
+    ["this book's concepts", d.book_concepts != null ? fmtNum(d.book_concepts) : null], ["new to the library", d.new_concepts], ["shared with other books", d.shared_concepts]]),
+    d.new_sample?.length ? h("div", { class: "chips" }, d.new_sample.map((t) => h("span", { class: "chip fam" }, t))) : null),
+  embed: (d) => kv([["embedded", d.embedded != null ? fmtNum(d.embedded) : null], ["already cached", d.cached != null ? fmtNum(d.cached) : null],
+    ["tokens", d.tokens != null ? fmtNum(d.tokens) : null], ["requests", d.requests], ["model", d.model]]),
+  reload: (d) => kv([["books", d.books], ["chunks", fmtNum(d.chunks)], ["BM25 terms", fmtNum(d.bm25_vocabulary)],
+    ["vectors", d.vectors ? `${fmtNum(d.vectors[0])} × ${d.vectors[1]}` : "not built"], ["concepts", fmtNum(d.concepts)]]),
+};
+
+class IngestCard {
+  constructor(filename, size) {
+    this.steps = {};
+    this.status = h("span", { class: "pill" }, "uploading");
+    this.list = h("ol", { class: "steps" });
+    this.foot = h("div", { class: "ingest-foot", hidden: true });
+    this.el = h("article", { class: "turn" },
+      h("section", { class: "trace ingest" },
+        h("div", { class: "ingest-head" }, h("span", { class: "label" }, "Adding a book"), h("span", { class: "mono" }, filename),
+          h("span", { class: "meta" }, fmtBytes(size)), this.status),
+        h("div", { class: "trace-body" }, this.list, this.foot)));
+    $("#empty")?.remove();
+    thread.append(this.el);
+    stickToBottom = true; maybeScroll();
+  }
+
+  step(id) {
+    if (!this.steps[id]) {
+      const title = h("b", {}, STEP_TITLES[id] || id);
+      const msg = h("span", { class: "step-msg" });
+      const meta = h("span", { class: "meta" });
+      const bar = h("div", { class: "progress", hidden: true }, h("i"), h("span", { class: "progress-label" }));
+      const logs = h("div", { class: "step-logs" });
+      const detail = h("div", { class: "step-detail" });
+      const li = h("li", { class: "step fam-llm running" }, h("span", { class: "step-dot" }),
+        h("div", {}, h("div", { class: "llm-head" }, title, msg, meta), bar, logs, detail));
+      this.list.append(li);
+      this.steps[id] = { li, title, msg, meta, bar, logs, detail };
+    }
+    return this.steps[id];
+  }
+
+  uploadProgress(loaded, total) {
+    const s = this.step("upload");
+    this.setBar(s, loaded, total, `${fmtBytes(loaded)} of ${fmtBytes(total)}`);
+    if (loaded >= total) { s.li.className = "step fam-ok"; s.msg.textContent = "sent to the server"; s.bar.hidden = true; }
+  }
+
+  setBar(s, done, total, label) {
+    s.bar.hidden = false;
+    s.bar.firstChild.style.width = `${Math.min(100, (100 * done) / Math.max(total, 1)).toFixed(1)}%`;
+    s.bar.lastChild.textContent = label;
+  }
+
+  fail(message) {
+    this.status.textContent = "failed"; this.status.className = "pill err";
+    for (const s of Object.values(this.steps)) s.li.classList.remove("running");
+    this.foot.hidden = false;
+    this.foot.replaceChildren(h("div", { class: "error-box" }, message));
+  }
+
+  async attach(jobId) {
+    this.status.textContent = "processing";
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/events`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        for (const line of chunk.split("\n")) if (line.startsWith("data: ")) this.handle(JSON.parse(line.slice(6)));
+      }
+    }
+  }
+
+  handle(ev) {
+    if (ev.type === "step") {
+      const s = this.step(ev.step);
+      if (ev.title) s.title.textContent = ev.title;
+      s.li.className = `step ${ev.status === "running" ? "fam-llm running" : ev.status === "error" ? "fam-err" : ev.status === "skipped" ? "fam-skip" : "fam-ok"}`;
+      if (ev.status !== "running") {
+        s.bar.hidden = true;
+        s.meta.textContent = ev.duration_ms != null ? fmtMs(ev.duration_ms) : "";
+        s.msg.textContent = ev.status === "error" ? ev.error : (ev.message || "");
+        const render = STEP_DETAIL[ev.step];
+        const view = ev.detail && render ? render(ev.detail) : null;
+        s.detail.replaceChildren(...[view, ev.detail && Object.keys(ev.detail).length ? h("div", { class: "dbg" }, rawBlock("Raw detail", ev.detail)) : null].filter(Boolean));
+      }
+    } else if (ev.type === "progress") {
+      this.setBar(this.step(ev.step), ev.done, ev.total, `${fmtNum(ev.done)} / ${fmtNum(ev.total)} ${ev.label}`);
+    } else if (ev.type === "log") {
+      this.step(ev.step).logs.append(h("div", {}, ev.message));
+    } else if (ev.type === "done") {
+      this.status.textContent = "ready"; this.status.className = "pill ok";
+      this.foot.hidden = false;
+      const title = ev.book?.title || "this book";
+      this.foot.replaceChildren(
+        h("div", { class: "ingest-done" }, h("b", {}, title), ` is in the library and searchable (${ev.duration_s}s).`),
+        h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => {
+          input.value = `What is "${title}" about, and how is it organized?`; autosize(); input.focus();
+        } }, "Ask about this book"));
+      refreshInfo();
+    } else if (ev.type === "error") {
+      this.fail(ev.removed_file ? `${ev.message} The file was not added.` : ev.message);
+    } else if (ev.type === "job" && ev.status === "error" && ev.error && this.status.textContent !== "failed") {
+      this.fail(ev.error);
+    }
+    maybeScroll();
+  }
+}
+
+function uploadBook(file) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+    const card = new IngestCard(file.name, file.size);
+    card.fail("Only PDF files can be added.");
+    return;
+  }
+  const card = new IngestCard(file.name, file.size);
+  const xhr = new XMLHttpRequest();  // XHR, not fetch: it reports upload progress
+  xhr.open("POST", `/api/books?filename=${encodeURIComponent(file.name)}`);
+  xhr.setRequestHeader("Content-Type", "application/pdf");
+  xhr.upload.onprogress = (e) => e.lengthComputable && card.uploadProgress(e.loaded, e.total);
+  xhr.onload = () => {
+    let body = {};
+    try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+    if (xhr.status >= 200 && xhr.status < 300) { card.uploadProgress(file.size, file.size); card.attach(body.id); }
+    else card.fail(body.detail || `Upload failed (HTTP ${xhr.status}).`);
+  };
+  xhr.onerror = () => card.fail("Upload failed: the server could not be reached.");
+  xhr.send(file);
+}
+
+const bookInput = $("#book-file");
+$("#add-book").addEventListener("click", () => bookInput.click());
+bookInput.addEventListener("change", () => { uploadBook(bookInput.files[0]); bookInput.value = ""; });
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { dragDepth++; document.body.classList.add("dropping"); } });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dropping"); } });
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dropping");
+  uploadBook(e.dataTransfer?.files?.[0]);
+});
+
+// ---------------------------------------------------------------------------
 // Scrolling, composer, conversations
 // ---------------------------------------------------------------------------
 let stickToBottom = true;
@@ -841,9 +1019,12 @@ const EXAMPLES = [
 const mobile = window.matchMedia("(max-width: 760px)");
 if (mobile.matches) $(".app").classList.add("sidebar-hidden");
 
-async function boot() {
+/** Catalog (for citation links), sidebar stats and tool legend. Re-run after a book is added. */
+async function refreshInfo() {
   const info = await (await fetch("/api/info")).json();
   state.info = info;
+  state.bookBySlug = {};
+  state.bookByKey = [];
   for (const b of info.books) {
     state.bookBySlug[b.slug] = b;
     state.bookByKey.push([normKey(b.title), b.slug]);
@@ -863,7 +1044,12 @@ async function boot() {
   $("#legend").replaceChildren(...Object.entries(FAMILIES).map(([fam, f]) => h("li", { class: `fam-${fam}` },
     h("span", { class: "tag" }, f.label),
     h("span", {}, f.desc, h("br"), h("span", { class: "tools" }, (byFam[fam] || []).join(", "))))));
+  return info;
+}
 
+async function boot() {
+  const info = await refreshInfo();
+  const st = info.stats;
   const webBox = $("#web-search");
   const savedWeb = store.get("rag.web");
   webBox.checked = savedWeb == null ? info.web_search : savedWeb === "1";
@@ -881,6 +1067,9 @@ async function boot() {
   const convs = await loadConversations();
   const last = store.get("rag.conversation");
   if (last && convs.some((c) => c.id === last)) await openConversation(last);
+  // A book still being added (e.g. the page was reloaded mid-run): show its progress again.
+  const running = (await (await fetch("/api/jobs")).json()).find((j) => j.status === "running" || j.status === "queued");
+  if (running) new IngestCard(running.filename, running.size).attach(running.id);
   input.focus();
 }
 

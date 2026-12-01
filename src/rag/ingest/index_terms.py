@@ -27,6 +27,8 @@ _REFS_TAIL = re.compile(
 _ONLY_REFS = re.compile(r"^[\d,\s–-]+$")
 _SEE = re.compile(r"\((see(?: also)?)\s+([^)]*)\)?", re.I)
 _LETTER_HEADER = re.compile(r"^([A-Z]|Symbols|Numbers|Numerics?)$")
+# Running heads/footers on index pages: "Index | 539", "540 | Index", "8 | Book Title"
+_RUNNING_HEAD = re.compile(r"^\s*\d+\s*\|\s*\S|\S\s*\|\s*\d+\s*$")
 
 
 @dataclass
@@ -91,7 +93,7 @@ def parse_index(pdf_path: Path, book: Book) -> list[IndexEntry]:
             step = xs[0] if xs else 12
             for x, text in col_lines:
                 level = max(0, round((x - base) / step))
-                if text.lower() == "index" or _LETTER_HEADER.match(text):
+                if text.lower() == "index" or _LETTER_HEADER.match(text) or _RUNNING_HEAD.search(text):
                     continue
                 if pending or (stack and _ONLY_REFS.match(text)):
                     joiner = "" if pending.endswith("\x00") else " "

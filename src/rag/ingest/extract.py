@@ -282,13 +282,18 @@ def _assign_paragraphs(pages: list[list[str]], sections: list[Section], units: l
     return paras
 
 
-def extract_book(pdf_path: Path) -> Book:
+def extract_book(pdf_path: Path, on_page=None) -> Book:
+    """Extract one PDF. `on_page(done, total)` is called as pages are read (for progress bars)."""
     doc = pymupdf.open(pdf_path)
     toc = doc.get_toc()
     title = (doc.metadata or {}).get("title") or pdf_path.stem
     index_page = next((p for lvl, t, p in toc if t.strip().lower() == "index"), None)
 
-    raw_pages = [_text_blocks(p) for p in doc]
+    raw_pages = []
+    for i, page in enumerate(doc, 1):
+        raw_pages.append(_text_blocks(page))
+        if on_page and (i % 10 == 0 or i == doc.page_count):
+            on_page(i, doc.page_count)
     offset = _detect_page_offset(raw_pages)
     pages = _strip_running_heads(raw_pages)
 
